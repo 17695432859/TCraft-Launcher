@@ -1,0 +1,378 @@
+package tcraft;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.zip.GZIPInputStream;
+
+/// Local Chinese search index: segments Chinese queries into English search terms and pins curated projects.
+/// The index is downloaded on demand into `.tcl/engine`; it is not bundled in the jar.
+public final class ZhEngine {
+
+    private ZhEngine() {
+    }
+
+    static final String DATA_FILE = "zh-engine.tsv.gz";
+    static final String META_FILE = "meta.txt";
+
+    static final class Project {
+        final String type;
+        final String slug;
+        final String zh;
+        final String en;
+        final String key;
+        final boolean direct;
+
+        Project(String type, String slug, String zh, String en, boolean direct) {
+            this.type = type;
+            this.slug = slug;
+            this.zh = zh;
+            this.en = en;
+            this.key = normKey(zh);
+            this.direct = direct;
+        }
+    }
+
+    public static final class Plan {
+        public final String englishQuery;
+        public final String chineseQuery;
+        public final List<Project> direct;
+        private final Map<String, Integer> boost;
+
+        Plan(String englishQuery, String chineseQuery, List<Project> direct, Map<String, Integer> boost) {
+            this.englishQuery = englishQuery;
+            this.chineseQuery = chineseQuery;
+            this.direct = direct;
+            this.boost = boost;
+        }
+
+        public int score(String slug, String title) {
+            int best = 0;
+            Integer bySlug = boost.get(normKey(slug));
+            if (bySlug != null) best = bySlug;
+            Integer byTitle = boost.get(normKey(title));
+            if (byTitle != null && byTitle > best) best = byTitle;
+            return best;
+        }
+
+        public String displayName(String slug, String title) {
+            return zhName(slug, title);
+        }
+    }
+
+    private static final Map<String, String> TERMS = new HashMap<>();
+    private static final Map<String, Project> NAMES = new HashMap<>();
+    private static final Map<String, Project> SLUGS = new HashMap<>();
+    private static final Map<String, Project> EN = new HashMap<>();
+    private static final List<Project> PROJECTS = new ArrayList<>();
+    private static final Map<Character, Character> T2S = new HashMap<>();
+    private static final Object LOCK = new Object();
+
+    private static volatile boolean loaded;
+    private static volatile int maxKey = 1;
+    private static volatile int version;
+
+    public static Path dir() {
+        return Resources.home().resolve("engine");
+    }
+
+    public static Path dataFile() {
+        return dir().resolve(DATA_FILE);
+    }
+
+    public static Path metaFile() {
+        return dir().resolve(META_FILE);
+    }
+
+    public static boolean chineseUi() {
+        return Lang.mode == 0 || Lang.mode == 2;
+    }
+
+    public static boolean installed() {
+        return Files.isRegularFile(dataFile()) && Files.isRegularFile(metaFile());
+    }
+
+    public static int version() {
+        if (version > 0) return version;
+        Properties p = readMeta();
+        try {
+            version = Integer.parseInt(p.getProperty("version", "0").trim());
+        } catch (NumberFormatException e) {
+            version = 0;
+        }
+        return version;
+    }
+
+    public static Properties readMeta() {
+        Properties p = new Properties();
+        try (BufferedReader r = Files.newBufferedReader(metaFile(), StandardCharsets.UTF_8)) {
+            p.load(r);
+        } catch (Exception ignored) {
+        }
+        return p;
+    }
+
+    public static int termCount() {
+        loadIfNeeded();
+        return TERMS.size();
+    }
+
+    public static int projectCount() {
+        loadIfNeeded();
+        return PROJECTS.size();
+    }
+
+    public static void reload() {
+        synchronized (LOCK) {
+            loaded = false;
+            version = 0;
+            TERMS.clear();
+            NAMES.clear();
+            SLUGS.clear();
+            EN.clear();
+            PROJECTS.clear();
+            T2S.clear();
+            maxKey = 1;
+        }
+        loadIfNeeded();
+    }
+
+    private static void loadIfNeeded() {
+        if (loaded || !installed()) return;
+        synchronized (LOCK) {
+            if (loaded) return;
+            TERMS.clear();
+            NAMES.clear();
+            SLUGS.clear();
+            EN.clear();
+            PROJECTS.clear();
+            T2S.clear();
+            maxKey = 1;
+            Path file = dataFile();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                    new GZIPInputStream(Files.newInputStream(file)), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (line.isEmpty() || line.charAt(0) == '#') continue;
+                    String[] c = line.split("\t", -1);
+                    if (c.length < 2) continue;
+                    switch (c[0]) {
+                        case "T" -> addTerm(c);
+                        case "P" -> addProject(c);
+                        case "S" -> addPair(c);
+                        default -> {
+                        }
+                    }
+                }
+                loaded = true;
+            } catch (Exception e) {
+                loaded = false;
+                log("中文引擎加载失败：" + Log.describe(e));
+            }
+        }
+    }
+
+    private static void addTerm(String[] c) {
+        if (c.length < 3) return;
+        String key = normKey(c[1]);
+        String en = c[2].trim();
+        if (key.isEmpty() || en.isEmpty()) return;
+        TERMS.put(key, en);
+        if (key.length() > maxKey) maxKey = key.length();
+    }
+
+    private static void addProject(String[] c) {
+        if (c.length < 5) return;
+        String type = c[1].trim().toLowerCase(Locale.ROOT);
+        String slug = c[2].trim();
+        String zh = c[3].trim();
+        String en = c[4].trim();
+        String aliases = c.length > 5 ? c[5].trim() : "";
+        boolean direct = c.length < 7 || !"0".equals(c[6].trim());
+        if (type.isEmpty() || slug.isEmpty() || zh.isEmpty() || en.isEmpty()) return;
+        Project p = new Project(type, slug, zh, en, direct);
+        if (p.key.isEmpty()) return;
+        NAMES.putIfAbsent(p.key, p);
+        if (!aliases.isEmpty()) {
+            for (String alias : aliases.split("\\|")) {
+                String ak = normKey(alias);
+                if (!ak.isEmpty()) NAMES.putIfAbsent(ak, p);
+            }
+        }
+        SLUGS.putIfAbsent(normKey(slug), p);
+        EN.putIfAbsent(normKey(en), p);
+        PROJECTS.add(p);
+        if (p.key.length() > maxKey) maxKey = p.key.length();
+    }
+
+    private static void addPair(String[] c) {
+        if (c.length < 3 || c[1].isEmpty() || c[2].isEmpty()) return;
+        T2S.put(c[1].charAt(0), c[2].charAt(0));
+    }
+
+    public static String toSimplified(String s) {
+        if (s == null || s.isEmpty() || T2S.isEmpty()) return s;
+        StringBuilder b = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            Character v = T2S.get(c);
+            if (v != null) {
+                if (b == null) b = new StringBuilder(s);
+                b.setCharAt(i, v);
+            }
+        }
+        return b == null ? s : b.toString();
+    }
+
+    static String normKey(String s) {
+        if (s == null) return "";
+        StringBuilder b = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '\uFF01' && c <= '\uFF5E') c = (char) (c - 0xFEE0);
+            if (c >= 'A' && c <= 'Z') c = (char) (c + 32);
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || isHan(c)) b.append(c);
+        }
+        return b.toString();
+    }
+
+    static boolean isHan(char c) {
+        return Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN;
+    }
+
+    public static boolean hasHan(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            if (isHan(s.charAt(i))) return true;
+        }
+        return false;
+    }
+
+    private static boolean typeOk(Project p, String type) {
+        return type == null || type.isEmpty() || p.type.equals(type);
+    }
+
+    private static final class Match {
+        final Project project;
+        final String term;
+        final int len;
+
+        Match(Project project, String term, int len) {
+            this.project = project;
+            this.term = term;
+            this.len = len;
+        }
+    }
+
+    private static Match longest(String s, int from, String type) {
+        int max = Math.min(maxKey, s.length() - from);
+        for (int len = max; len >= 1; len--) {
+            String sub = s.substring(from, from + len);
+            Project p = NAMES.get(sub);
+            if (p != null && typeOk(p, type)) return new Match(p, null, len);
+            String term = TERMS.get(sub);
+            if (term != null) return new Match(null, term, len);
+        }
+        return null;
+    }
+
+    public static Plan plan(String raw, String type) {
+        if (raw == null) return null;
+        if (!chineseUi()) return null;
+        String query = raw.trim();
+        if (query.isEmpty() || !hasHan(query) || !installed()) return null;
+        loadIfNeeded();
+        if (!loaded) return null;
+        String simp = toSimplified(query);
+        String key = normKey(simp);
+        if (key.isEmpty()) return null;
+
+        Map<String, Integer> boost = new HashMap<>();
+        List<Project> direct = new ArrayList<>(2);
+        Project exact = NAMES.get(key);
+        if (exact != null && typeOk(exact, type)) {
+            if (exact.direct) direct.add(exact);
+            boost.put(normKey(exact.slug), 1000);
+            boost.put(normKey(exact.en), 1000);
+        }
+        for (Project p : PROJECTS) {
+            if (!typeOk(p, type) || p.key.length() < 2) continue;
+            if (p == exact) continue;
+            if (key.contains(p.key) || (p.key.contains(key) && key.length() >= 2)) {
+                int score = 500 + Math.min(p.key.length(), key.length()) * 10;
+                Integer old = boost.get(normKey(p.slug));
+                if (old == null || old < score) boost.put(normKey(p.slug), score);
+                Integer oldEn = boost.get(normKey(p.en));
+                if (oldEn == null || oldEn < score) boost.put(normKey(p.en), score);
+            }
+        }
+
+        List<String> parts = new ArrayList<>(6);
+        StringBuilder leftover = new StringBuilder();
+        for (int i = 0; i < key.length();) {
+            Match m = longest(key, i, type);
+            if (m == null) {
+                leftover.append(key.charAt(i));
+                i++;
+                continue;
+            }
+            if (m.project != null) {
+                addPart(parts, m.project.en);
+                if (m.project.key.equals(key) && m.project.direct && !direct.contains(m.project)) direct.add(m.project);
+            } else {
+                addPart(parts, m.term);
+            }
+            i += m.len;
+        }
+        if (leftover.length() > 0) addPart(parts, leftover.toString());
+        if (parts.isEmpty()) addPart(parts, query);
+        String english = String.join(" ", parts);
+        if (english.length() > 120) english = english.substring(0, 120);
+        return new Plan(english, query, direct, boost);
+    }
+
+    private static void addPart(List<String> parts, String value) {
+        if (parts.size() >= 6) return;
+        String v = value == null ? "" : value.trim();
+        if (v.isEmpty()) return;
+        for (String old : parts) {
+            if (old.equalsIgnoreCase(v)) return;
+        }
+        if (v.length() > 40) v = v.substring(0, 40);
+        parts.add(v);
+    }
+
+    public static String zhName(String slug, String title) {
+        if (!installed()) return "";
+        loadIfNeeded();
+        Project p = SLUGS.get(normKey(slug));
+        if (p == null) p = EN.get(normKey(title));
+        return p == null ? "" : p.zh;
+    }
+
+    public static void uninstall() {
+        try {
+            Files.deleteIfExists(dataFile());
+            Files.deleteIfExists(metaFile());
+        } catch (IOException e) {
+            log("中文引擎删除失败：" + Log.describe(e));
+        }
+        reload();
+    }
+
+    private static void log(String message) {
+        try {
+            Data.get().log(message);
+        } catch (Throwable ignored) {
+        }
+    }
+}

@@ -104,6 +104,9 @@ public class PageDownload implements Page {
         page.setMaxWidth(Double.MAX_VALUE);
         scroll.setContent(page);
         buildContent(page);
+        if (ZhEngine.chineseUi() && !ZhEngine.installed()) {
+            javafx.application.Platform.runLater(() -> ZhEngineInstaller.promptIfMissing(win));
+        }
         if (startLayer == null) return scroll;
         StackPane root = new StackPane(scroll, startLayer);
         root.setMaxWidth(Double.MAX_VALUE);
@@ -1132,6 +1135,9 @@ public class PageDownload implements Page {
         page.getChildren().add(0, searchCard);
         VBox.setMargin(searchCard, new Insets(0, 0, 12, 0));
         fetchRef[0].run();
+        if (ZhEngine.chineseUi() && !ZhEngine.installed()) {
+            javafx.application.Platform.runLater(() -> ZhEngineInstaller.promptIfMissing(win));
+        }
     }
 
     private String[] tagNames(String category) {
@@ -1160,6 +1166,9 @@ public class PageDownload implements Page {
                                 ComboBox<String> loaderCombo, ComboBox<String> tagCombo,
                                 Label status, VBox rows, Label pageLab, StackPane prev, StackPane next) {
         String source = sourceCombo.getValue();
+        final String query = q == null ? "" : q.trim();
+        final ZhEngine.Plan plan = ZhEngine.plan(query, projectType);
+        final String apiQuery = plan == null ? query : plan.englishQuery;
         String version = versionCombo.getEditor().getText() == null ? "" : versionCombo.getEditor().getText().trim();
         boolean versionValid = !version.isEmpty() && !version.startsWith("全部")
                 && (version.contains(".") || version.contains("w"));
@@ -1205,8 +1214,18 @@ public class PageDownload implements Page {
                         List<String> versions = versionValid ? List.of(version) : null;
                         List<String> loaders = loader == null ? null : List.of(loader);
                         List<Resource> got = new ArrayList<>();
-                        for (Object h : Modrinth.search(q, projectType, RESOURCE_PAGE_SIZE, versions, loaders,
-                                mrCategory, offset, q.isEmpty() ? "downloads" : "relevance")) {
+                        boolean canPin = plan != null && offset == 0
+                                && loader == null && !versionValid && mrCategory.isEmpty();
+                        if (canPin) {
+                            for (ZhEngine.Project p : plan.direct) {
+                                try {
+                                    got.add(mrProject(Modrinth.projectInfo(p.slug), p));
+                                } catch (Exception ignored) {
+                                }
+                            }
+                        }
+                        for (Object h : Modrinth.search(apiQuery, projectType, RESOURCE_PAGE_SIZE, versions, loaders,
+                                mrCategory, offset, apiQuery.isEmpty() ? "downloads" : "relevance")) {
                             got.add(mrResource(h, projectType));
                         }
                         list.addAll(got);
@@ -1228,7 +1247,7 @@ public class PageDownload implements Page {
                             case "neoforge" -> 6;
                             default -> -1;
                         };
-                        for (CurseForge.Project p : CurseForge.search(q, classId, RESOURCE_PAGE_SIZE,
+                        for (CurseForge.Project p : CurseForge.search(apiQuery, classId, RESOURCE_PAGE_SIZE,
                                 fCfCategoryId, offset, versionValid ? version : "", cfLoader)) {
                             Resource r = new Resource();
                             r.name = p.name;
@@ -1262,11 +1281,34 @@ public class PageDownload implements Page {
             String mrError = err[0];
             String cfError = err[1];
             // 先快照再排序
-            List<Resource> fList;
+            List<Resource> merged;
             synchronized (list) {
-                fList = new ArrayList<>(list);
+                merged = new ArrayList<>(list);
             }
-            fList.sort((a, b) -> Long.compare(b.downloads, a.downloads));
+            merged.sort((a, b) -> {
+                int sa = plan == null ? 0 : plan.score(a.slug, a.name);
+                int sb = plan == null ? 0 : plan.score(b.slug, b.name);
+                if (sa != sb) return Integer.compare(sb, sa);
+                return Long.compare(b.downloads, a.downloads);
+            });
+            List<Resource> unique = new ArrayList<>(merged.size());
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            java.util.Set<String> seenTitle = new java.util.HashSet<>();
+            for (Resource r : merged) {
+                String key = r.platform + ":" + (r.cfId > 0 ? r.cfId : r.slug);
+                String titleKey = ZhEngine.normKey(r.name);
+                if (!seen.add(key)) continue;
+                if (!titleKey.isEmpty() && !seenTitle.add(titleKey)) continue;
+                unique.add(r);
+            }
+            final List<Resource> fList = unique;
+            if (ZhEngine.chineseUi() && ZhEngine.installed()) {
+                for (Resource r : fList) {
+                    String zh = plan != null ? plan.displayName(r.slug, r.name)
+                            : ZhEngine.zhName(r.slug, r.name);
+                    if (!zh.isEmpty()) r.zhName = zh;
+                }
+            }
             String fMrError = mrError;
             String fCfError = cfError;
             String fError = mrError != null ? mrError : cfError;
@@ -1296,16 +1338,18 @@ public class PageDownload implements Page {
                     status.setText(fError == null
                             ? Lang.t(resourcePage == 0 ? "该分类暂无资源" : "没有更多结果")
                             : Lang.tf("无法获取%s列表：", Lang.t(category)) + Lang.t(fError));
-                    rows.getChildren().add(Ui.label(fError == null ? Lang.t("换个关键词或放宽筛选试试。")
-                            : Lang.t(fError), 12.5, Theme.gray2));
+                    String empty = fError != null ? Lang.t(fError)
+                            : plan != null ? Lang.t("中文引擎未找到匹配，试试英文名或换个说法。")
+                            : Lang.t("换个关键词或放宽筛选试试。");
+                    rows.getChildren().add(Ui.label(empty, 12.5, Theme.gray2));
                     prev.setDisable(resourcePage <= 0);
                     next.setDisable(true);
                     pageLab.setText(String.valueOf(resourcePage + 1));
                     return;
                 }
-                status.setText((q == null || q.isEmpty()
+                status.setText((query.isEmpty()
                         ? Lang.tf("%s · 按下载量", Lang.t(category))
-                        : "「" + q + "」")
+                        : "「" + query + "」" + (plan == null ? "" : " · " + Lang.t("中文引擎")))
                         + Lang.tf(" · 第 %d 页（%d）", resourcePage + 1, fList.size()));
                 for (Resource r : fList) rows.getChildren().add(resourceRow(r));
                 prev.setDisable(resourcePage <= 0);
@@ -1315,6 +1359,27 @@ public class PageDownload implements Page {
         }, "TCL-Resource-Search");
         worker.setDaemon(true);
         worker.start();
+    }
+
+    private Resource mrProject(java.util.Map<String, Object> m, ZhEngine.Project p) {
+        Resource r = new Resource();
+        r.pid = Json.str(m, "id", "");
+        r.slug = Json.str(m, "slug", p.slug);
+        r.name = Json.str(m, "title", p.en);
+        r.icon = Json.str(m, "icon_url", "");
+        r.desc = Json.str(m, "description", "");
+        r.downloads = (int) Json.num(m, "downloads", 0);
+        r.projectType = Json.str(m, "project_type", p.type);
+        r.platform = "modrinth";
+        r.zhName = p.zh;
+        for (Object c : Json.arr(m.get("categories"))) {
+            String cat = String.valueOf(c).toLowerCase(java.util.Locale.ROOT);
+            if ((cat.equals("fabric") || cat.equals("forge") || cat.equals("quilt") || cat.equals("neoforge"))
+                    && !r.loaders.contains(cat)) {
+                r.loaders.add(cat);
+            }
+        }
+        return r;
     }
 
     private Resource mrResource(Object h, String projectType) {
@@ -1339,7 +1404,10 @@ public class PageDownload implements Page {
 
     private Node resourceRow(Resource r) {
         Node icon = iconNode(r, 30);
-        Ui.ListItem row = new Ui.ListItem(icon, r.name, r.desc.isEmpty() ? Lang.tf("下载量 %s", r.downloads) : r.desc, 46);
+        String title = r.zhName == null || r.zhName.isEmpty() ? r.name : r.zhName;
+        String sub = r.desc.isEmpty() ? Lang.tf("下载量 %s", r.downloads) : r.desc;
+        if (!title.equals(r.name)) sub = r.name + " · " + sub;
+        Ui.ListItem row = new Ui.ListItem(icon, title, sub, 46);
         row.setOnMouseClicked(e -> openDetail(r, r.platform));
         return row;
     }
@@ -1351,7 +1419,7 @@ public class PageDownload implements Page {
                 ? String.valueOf(r.cfId)
                 : (r.pid.isEmpty() ? r.slug : r.pid);
         info.slug = r.slug;
-        info.name = r.name;
+        info.name = r.zhName == null || r.zhName.isEmpty() ? r.name : r.zhName;
         info.desc = r.desc;
         info.icon = r.icon;
         info.website = r.website;
@@ -1494,6 +1562,7 @@ public class PageDownload implements Page {
 
     private static class Resource {
         String name, desc, icon;
+        String zhName = "";
         String pid = "";
         String slug = "";
         String website = "";

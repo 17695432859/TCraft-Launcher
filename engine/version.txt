@@ -1,0 +1,6 @@
+version=2
+file=zh-engine.tsv.gz
+size=11204
+sha256=b08f107b7b219051cb0843f0cdd102fa4c69ad917f0ce539c40d92c187877b4a
+updated=2026-12-03
+notes=增加应用能源等常用词条

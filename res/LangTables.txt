@@ -2583,3 +2583,39 @@ NBT 数据过多	Too much NBT data	NBT 資料過多
 命令名已被占用：	Command name already in use:	指令名稱已被佔用：
 响应为空：	Empty response:	回應為空：
 目录清理失败	Failed to clean the directory	目錄清理失敗
+中文引擎	Chinese Engine	中文引擎
+本地中文词库，让下载页支持中文搜索。	Local Chinese word library for download search.	本地中文詞庫，讓下載頁支援中文搜尋。
+运行状态	Status	執行狀態
+已安装	Installed	已安裝
+未安装	Not installed	未安裝
+大小	Size	大小
+更新时间	Updated	更新時間
+词库	Word library	詞庫
+%d 个词条 · %d 个项目	%d terms · %d projects	%d 個詞條 · %d 個項目
+下载引擎	Download engine	下載引擎
+删除本地引擎	Delete local engine	刪除本地引擎
+删除后中文搜索将不可用，可随时重新下载。	Chinese search will stop working. You can download it again anytime.	刪除後中文搜尋將無法使用，可隨時重新下載。
+已删除本地引擎	Local engine deleted	已刪除本地引擎
+工作方式	How it works	運作方式
+独立更新	Separate updates	獨立更新
+中文引擎未找到匹配，试试英文名或换个说法。	No Chinese match. Try the English name or another wording.	中文引擎找不到相符結果，試試英文名或換個說法。
+中文搜索引擎	Chinese Search Engine	中文搜尋引擎
+下载中文搜索引擎	Download Chinese Search Engine	下載中文搜尋引擎
+更新中文引擎	Update Chinese Engine	更新中文引擎
+无法获取引擎信息，请检查网络后重试。	Could not read engine info. Check your network and try again.	無法取得引擎資訊，請檢查網路後重試。
+发现新版本	New version	發現新版本
+当前版本	Current version	目前版本
+以后再说	Later	以後再說
+正在下载引擎…	Downloading engine…	正在下載引擎…
+正在下载引擎	Downloading engine	正在下載引擎
+正在检查引擎更新	Checking engine updates	正在檢查引擎更新
+正在读取引擎信息…	Reading engine info…	正在讀取引擎資訊…
+无法获取引擎信息	Could not read engine info	無法取得引擎資訊
+中文引擎已是最新版本	Chinese engine is up to date	中文引擎已是最新版本
+中文引擎已就绪	Chinese engine is ready	中文引擎已就緒
+下载页支持中文搜索 Mod、整合包与资源包。	Search mods, modpacks and resource packs in Chinese.	下載頁支援中文搜尋 Mod、整合包與資源包。
+引擎只保存在本地，不会写入游戏目录。	The engine stays local and never touches your game folder.	引擎只保存在本機，不會寫入遊戲目錄。
+文件大小不符	File size mismatch	檔案大小不符
+文件校验失败	Checksum failed	檔案校驗失敗
+引擎文件过大	Engine file is too large	引擎檔案過大
+下载不完整	Incomplete download	下載不完整

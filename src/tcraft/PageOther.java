@@ -25,6 +25,9 @@ public class PageOther implements Page {
                 && !Plugins.get().list().isEmpty()) {
             this.data.otherSection = "plugins";
         }
+        if ("engine".equals(this.data.otherSection) && !ZhEngine.chineseUi()) {
+            this.data.otherSection = "tools";
+        }
     }
 
     public PageOther(MainWindow win, String section) {
@@ -54,6 +57,9 @@ public class PageOther implements Page {
         panel.getChildren().addAll(
                 nav("实用工具", "wrench", "tools"),
                 nav("插件", "puzzle", "plugins"));
+        if (ZhEngine.chineseUi()) {
+            panel.getChildren().add(nav("中文引擎", "languages", "engine"));
+        }
         for (Plugins.PageEntry entry : Plugins.get().pluginPages()) {
             Ui.ListItem item = new Ui.ListItem(
                     Plugins.get().icon(entry.owner, entry.icon, 17, Theme.text), entry.title, null, 36);
@@ -152,6 +158,10 @@ public class PageOther implements Page {
         switch (data.otherSection) {
             case "news" -> buildNews(page);
             case "tools" -> buildTools(page);
+            case "engine" -> {
+                if (ZhEngine.chineseUi()) buildEngine(page);
+                else buildTools(page);
+            }
             case "plugins" -> PluginsPage.build(win, page);
             default -> {
                 if (data.otherSection != null && data.otherSection.startsWith("plugin:")) {
@@ -491,6 +501,62 @@ public class PageOther implements Page {
         clip.setArcHeight(10);
         box.setClip(clip);
         box.getChildren().setAll(iv);
+    }
+
+    private void buildEngine(VBox page) {
+        header(page, "中文引擎", "本地中文词库，让下载页支持中文搜索。");
+        boolean installed = ZhEngine.installed();
+        java.util.Properties meta = ZhEngine.readMeta();
+
+        Ui.Card status = Ui.card("运行状态");
+        status.add(Ui.settingRow("状态", Ui.label(installed ? "已安装" : "未安装", 12.5,
+                installed ? Theme.accentDark : Theme.gray2)));
+        if (installed) {
+            long bytes = 0;
+            try {
+                bytes = java.nio.file.Files.size(ZhEngine.dataFile())
+                        + java.nio.file.Files.size(ZhEngine.metaFile());
+            } catch (Exception ignored) {
+            }
+            status.add(Ui.settingRow("版本", Ui.label("v" + ZhEngine.version(), 12.5, Theme.gray2)));
+            status.add(Ui.settingRow("大小", Ui.label((bytes + 1023) / 1024 + " KB", 12.5, Theme.gray2)));
+            String updated = meta.getProperty("updated", "").trim();
+            if (!updated.isEmpty()) {
+                status.add(Ui.settingRow("更新时间", Ui.label(updated, 12.5, Theme.gray2)));
+            }
+            status.add(Ui.settingRow("词库",
+                    Ui.label(Lang.tf("%d 个词条 · %d 个项目",
+                            ZhEngine.termCount(), ZhEngine.projectCount()), 12.5, Theme.gray2)));
+        }
+        HBox actions = new HBox(12);
+        actions.setAlignment(Pos.CENTER_LEFT);
+        actions.getChildren().add(Ui.button(installed ? "检查更新" : "下载引擎", Ui.BTN_HIGHLIGHT,
+                () -> ZhEngineInstaller.check(win, true, () -> win.refreshRight(false))));
+        if (installed) {
+            actions.getChildren().add(Ui.button("删除本地引擎", Ui.BTN_RED, () -> Dialogs.confirm(win,
+                    "删除本地引擎", "删除后中文搜索将不可用，可随时重新下载。", () -> {
+                        ZhEngine.uninstall();
+                        win.toast("已删除本地引擎", "", 1);
+                        win.refreshRight(false);
+                    }, true)));
+        }
+        VBox.setMargin(actions, new Insets(14, 0, 0, 0));
+        status.add(actions);
+        VBox.setMargin(status, new Insets(0, 0, 15, 0));
+        page.getChildren().add(status);
+
+        Ui.Card how = Ui.card("工作方式");
+        how.add(paragraph("中文查询先在本地分词，再转换成英文检索词，随后请求 Modrinth 与 CurseForge。"
+                + "已收录的项目会直接定位并优先展示，结果中的中文名也来自本地词库。"));
+        how.add(paragraph("引擎只在简体和繁体中文界面启用；英文或其他语言界面不会加载，也不会弹窗。"
+                + "词库只保存在启动器目录，不写入游戏目录。"));
+        VBox.setMargin(how, new Insets(0, 0, 15, 0));
+        page.getChildren().add(how);
+
+        Ui.Card update = Ui.card("独立更新");
+        update.add(paragraph("词库与启动器分开更新，不占安装包体积。新增词条后只需更新 engine 目录并提升版本号，"
+                + "启动器会在「检查更新」时拉取新版本。"));
+        page.getChildren().add(update);
     }
 
     private void buildTools(VBox page) {
