@@ -60,6 +60,7 @@ public final class ZhEngine {
             Integer bySlug = boost.get(normKey(slug));
             if (bySlug != null) best = bySlug;
             Integer byTitle = boost.get(normKey(title));
+            if (byTitle == null) byTitle = boost.get(normTitle(title));
             if (byTitle != null && byTitle > best) best = byTitle;
             return best;
         }
@@ -186,7 +187,7 @@ public final class ZhEngine {
         String key = normKey(c[1]);
         String en = c[2].trim();
         if (key.isEmpty() || en.isEmpty()) return;
-        TERMS.put(key, en);
+        TERMS.putIfAbsent(key, en);
         if (key.length() > maxKey) maxKey = key.length();
     }
 
@@ -245,6 +246,12 @@ public final class ZhEngine {
         return b.toString();
     }
 
+    static String normTitle(String s) {
+        String key = normKey(s);
+        if (key.startsWith("the") && key.length() > 3) return key.substring(3);
+        return key;
+    }
+
     static boolean isHan(char c) {
         return Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN;
     }
@@ -298,42 +305,60 @@ public final class ZhEngine {
 
         Map<String, Integer> boost = new HashMap<>();
         List<Project> direct = new ArrayList<>(2);
+        List<String> parts = new ArrayList<>(6);
         Project exact = NAMES.get(key);
         if (exact != null && typeOk(exact, type)) {
             if (exact.direct) direct.add(exact);
             boost.put(normKey(exact.slug), 1000);
             boost.put(normKey(exact.en), 1000);
         }
+        Project best = exact != null && typeOk(exact, type) ? exact : null;
+        int bestScore = best == null ? 0 : 2000;
         for (Project p : PROJECTS) {
             if (!typeOk(p, type) || p.key.length() < 2) continue;
             if (p == exact) continue;
             if (key.contains(p.key) || (p.key.contains(key) && key.length() >= 2)) {
                 int score = 500 + Math.min(p.key.length(), key.length()) * 10;
+                if (p.key.length() > key.length()) {
+                    score -= Math.min(8, p.key.length() - key.length());
+                }
                 Integer old = boost.get(normKey(p.slug));
                 if (old == null || old < score) boost.put(normKey(p.slug), score);
                 Integer oldEn = boost.get(normKey(p.en));
                 if (oldEn == null || oldEn < score) boost.put(normKey(p.en), score);
+                if (score > bestScore) {
+                    best = p;
+                    bestScore = score;
+                }
             }
+        }
+        if (best != null && best != exact) {
+            boost.put(normKey(best.slug), Math.max(bestScore, 900));
+            boost.put(normKey(best.en), Math.max(bestScore, 900));
         }
 
-        List<String> parts = new ArrayList<>(6);
-        StringBuilder leftover = new StringBuilder();
-        for (int i = 0; i < key.length();) {
-            Match m = longest(key, i, type);
-            if (m == null) {
-                leftover.append(key.charAt(i));
-                i++;
-                continue;
+        boolean wholeProject = best != null && best.key.contains(key);
+        if (wholeProject) {
+            addPart(parts, best.en);
+        } else {
+            StringBuilder leftover = new StringBuilder();
+            for (int i = 0; i < key.length();) {
+                Match m = longest(key, i, type);
+                if (m == null) {
+                    leftover.append(key.charAt(i));
+                    i++;
+                    continue;
+                }
+                if (m.project != null) {
+                    addPart(parts, m.project.en);
+                    if (m.project.key.equals(key) && m.project.direct && !direct.contains(m.project)) direct.add(m.project);
+                } else {
+                    addPart(parts, m.term);
+                }
+                i += m.len;
             }
-            if (m.project != null) {
-                addPart(parts, m.project.en);
-                if (m.project.key.equals(key) && m.project.direct && !direct.contains(m.project)) direct.add(m.project);
-            } else {
-                addPart(parts, m.term);
-            }
-            i += m.len;
+            if (leftover.length() > 0) addPart(parts, leftover.toString());
         }
-        if (leftover.length() > 0) addPart(parts, leftover.toString());
         if (parts.isEmpty()) addPart(parts, query);
         String english = String.join(" ", parts);
         if (english.length() > 120) english = english.substring(0, 120);
@@ -356,6 +381,7 @@ public final class ZhEngine {
         loadIfNeeded();
         Project p = SLUGS.get(normKey(slug));
         if (p == null) p = EN.get(normKey(title));
+        if (p == null) p = EN.get(normTitle(title));
         return p == null ? "" : p.zh;
     }
 

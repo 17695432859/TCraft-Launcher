@@ -1,6 +1,6 @@
-version=2
+version=5
 file=zh-engine.tsv.gz
-size=11204
-sha256=b08f107b7b219051cb0843f0cdd102fa4c69ad917f0ce539c40d92c187877b4a
+size=468482
+sha256=db1f44f13608ed2c392bf10ac82c0435af96c8a97af89f85be44160488b2bf24
 updated=2026-12-03
-notes=增加应用能源等常用词条
+notes=全量中文词库
