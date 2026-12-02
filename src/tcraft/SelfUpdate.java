@@ -20,10 +20,12 @@ public final class SelfUpdate {
 
     private static final String WIN_STUB = "res/launcher/win.exe";
     private static final String SH_HEADER = "res/launcher/linux.sh";
+    private static final String MAC_HEADER = "res/launcher/mac.command";
 
     // 只还原文件名版本号
     private static final Pattern VERSIONED = Pattern.compile(
-            "^(TCraftLauncher-)(\\d+(?:\\.\\d+)*)(-win\\.exe|\\.exe|\\.jar|\\.sh|-linux\\.sh|\\.command)$",
+            "^(TCraftLauncher-)(\\d+(?:\\.\\d+)*)(-win\\.exe|\\.exe|\\.jar|\\.sh"
+                    + "|-linux\\.sh|-mac\\.command|\\.command)$",
             Pattern.CASE_INSENSITIVE);
 
     // Path that actually received the new build (rename may move it); Boot uses
@@ -113,7 +115,8 @@ public final class SelfUpdate {
     private static Optional<String> headerLocation(String suffix) {
         return switch (suffix) {
             case "exe" -> Optional.of(WIN_STUB);
-            case "sh", "command" -> Optional.of(SH_HEADER);
+            case "sh" -> Optional.of(SH_HEADER);
+            case "command" -> Optional.of(MAC_HEADER);
             default -> Optional.empty();
         };
     }

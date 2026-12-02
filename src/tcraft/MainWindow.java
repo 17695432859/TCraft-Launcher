@@ -9,10 +9,12 @@ import javafx.animation.ScaleTransition;
 import javafx.animation.Timeline;
 import javafx.animation.Transition;
 import javafx.application.Platform;
+import javafx.application.ConditionalFeature;
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.CacheHint;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -59,6 +61,9 @@ public final class MainWindow {
     private static final double MIN_WINDOW_WIDTH = 760;
     private static final double MIN_WINDOW_HEIGHT = 470;
     private static final double SCREEN_EDGE_MARGIN = 16;
+
+    private final boolean transparentWindow =
+            Platform.isSupported(ConditionalFeature.TRANSPARENT_WINDOW);
 
     public final Stage stage;
     public final Data data = Data.get();
@@ -211,7 +216,8 @@ public final class MainWindow {
         long tMusic = System.nanoTime();
         double initialW = initialWindowWidth();
         double initialH = initialWindowHeight();
-        Scene scene = new Scene(root, initialW, initialH, Color.TRANSPARENT);
+        Scene scene = new Scene(root, initialW, initialH,
+                transparentWindow ? Color.TRANSPARENT : Color.web("#F5F5F5"));
         if (Theme.css() != null) scene.getStylesheets().add(Theme.css().toExternalForm());
         long tScene = System.nanoTime();
         scene.widthProperty().addListener((o, a, b) -> {
@@ -234,7 +240,9 @@ public final class MainWindow {
             }
             rebuildUi();
         };
-        stage.initStyle(javafx.stage.StageStyle.TRANSPARENT);
+        stage.initStyle(transparentWindow
+                ? javafx.stage.StageStyle.TRANSPARENT
+                : javafx.stage.StageStyle.UNDECORATED);
         stage.setScene(scene);
         stage.setTitle("TCraft Launcher");
         // icon-256.png is packaged; Logo.png is excluded from release jars.
@@ -993,6 +1001,9 @@ public final class MainWindow {
         frameShadowPlate = shadowPlate;
         shadowPlate.setBackground(Ui.fill(Color.WHITE, windowRadius()));
         shadowPlate.setEffect(Theme.shadow(22, 6, 0.35, Color.web("#2a3240")));
+        // The frame shadow is static; cache the blur instead of repainting it every pulse.
+        shadowPlate.setCache(true);
+        shadowPlate.setCacheHint(CacheHint.SPEED);
         shadowPlate.setMouseTransparent(true);
         frame.getChildren().add(shadowPlate);
         VBox frameBox = new VBox();
@@ -1639,6 +1650,8 @@ public final class MainWindow {
         bgRect = new Rectangle();
         bgRect.setManaged(false);
         bgRect.setMouseTransparent(true);
+        bgRect.setCache(true);
+        bgRect.setCacheHint(CacheHint.QUALITY);
         bgRect.setX(0);
         bgRect.setY(0);
         bgRect.widthProperty().bind(b.widthProperty());

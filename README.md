@@ -66,12 +66,12 @@
 | 平台 | 文件 | 运行 |
 | --- | --- | --- |
 | Windows | `TCraftLauncher-<版本>-win.exe` | 双击 |
-| macOS | `TCraftLauncher-<版本>.jar` | `java -jar` |
-| Linux | `TCraftLauncher-<版本>-linux.sh` | `chmod +x` 后执行 |
+| macOS | `TCraftLauncher-<版本>-mac.command` | 双击；若被 Gatekeeper 拦截，右键打开或 `sh TCraftLauncher-<版本>-mac.command` |
+| Linux | `TCraftLauncher-<版本>-linux.sh` | `chmod +x` 后执行；也可直接 `sh TCraftLauncher-<版本>-linux.sh` |
 
 需要 Java 17+；首次启动按平台下载 JavaFX 与 WebP 解码库到 `.tcl`。配置、日志和数据都在 `.tcl` 内，不写注册表、不装服务。放在 `/Applications`、`Program Files` 等只读目录时，配置会退回 `~/.tcraft-launcher-javafx`。
 
-macOS 首次运行若被 Gatekeeper 拦截，右键打开；或在终端执行 `xattr -dr com.apple.quarantine TCraftLauncher-<版本>.jar`。
+macOS 首次运行若被 Gatekeeper 拦截，右键打开；或在终端执行 `xattr -dr com.apple.quarantine TCraftLauncher-<版本>-mac.command`。若下载后没有可执行位，执行 `chmod +x TCraftLauncher-<版本>-mac.command` 或直接用 `sh` 运行。
 
 启动器只支持 64 位：JavaFX 17 的官方原生包覆盖 Windows x64、Linux x64、macOS x64/arm64；32 位 Windows/Linux 和 Windows ARM64 没有官方原生包，会直接提示不支持。Linux arm64 有 OpenJFX 构建，但官方未列入正式支持平台；Linux 还需要系统提供 GTK 运行库。
 

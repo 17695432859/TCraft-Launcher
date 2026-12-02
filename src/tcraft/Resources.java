@@ -380,7 +380,10 @@ public final class Resources {
 
     private static final String[] LOW_MEMORY_JVM_OPTIONS = {
             "-XX:MaxHeapFreeRatio=25",
-            "-XX:MinHeapFreeRatio=5",
+            "-XX:MinHeapFreeRatio=5"
+    };
+
+    private static final String[] SOFTWARE_RENDER_JVM_OPTIONS = {
             "-Dprism.order=sw",
             "-Dprism.forceGPU=false",
             "-Dprism.vsync=false"
@@ -393,6 +396,9 @@ public final class Resources {
     private static void addLauncherJvmOptions(List<String> cmd) {
         cmd.addAll(java.util.Arrays.asList(LAUNCHER_JVM_OPTIONS));
         if (lowMemory()) cmd.addAll(java.util.Arrays.asList(LOW_MEMORY_JVM_OPTIONS));
+        if (Boolean.getBoolean("tcl.disableHardwareAcceleration")) {
+            cmd.addAll(java.util.Arrays.asList(SOFTWARE_RENDER_JVM_OPTIONS));
+        }
     }
 
     static List<String> directLaunchCommand(Path app, String... appArgs) throws IOException {

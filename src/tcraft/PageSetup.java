@@ -1422,13 +1422,16 @@ public class PageSetup implements Page {
         other.add(directCheck("接收正式版更新提示", "ToolUpdateRelease", true));
         other.add(directCheck("接收测试版更新提示", "ToolUpdateSnapshot", false));
         other.add(directCheck("游戏语言自动设为中文（仅当游戏内为英文时）", "ToolHelpChinese", true));
-        String lowMode = data.get("SystemLowMemoryMode", "on");
+        String lowMode = data.get("SystemLowMemoryMode", "auto");
         String[] lowItems = {"自动（8GB 及以下开启）", "开启", "关闭"};
         String[] lowValues = {"auto", "on", "off"};
         int lowIndex = lowMode.equals("on") ? 1 : lowMode.equals("off") ? 2 : 0;
         comboRow(other, "低内存模式", lowItems, lowIndex,
                 i -> data.set("SystemLowMemoryMode", lowValues[i]));
-        other.add(Ui.hint("低内存模式会关闭硬件加速并更早回收空闲堆；启动游戏后默认关闭启动器，重启生效。", 0));
+        other.add(Ui.hint(Lang.t(
+                "低内存模式只限制堆占用和后台线程，不再关闭硬件加速；"
+                        + "需要兼容老显卡或远程桌面时，请勾选下面的禁用硬件加速。"
+                        + "启动游戏后默认关闭启动器，重启生效。"), 0));
         other.add(directCheck("禁用硬件加速（下次启动生效，远程桌面/老显卡可用）",
                 "SystemDisableHardwareAcceleration", false));
         other.add(Ui.hint("启动后从 GitHub Releases 读取最新版本与更新日志；发现新版本会弹窗提示，无法连接时会提示网络问题。", 0));

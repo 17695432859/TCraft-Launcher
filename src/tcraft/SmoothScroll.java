@@ -27,14 +27,24 @@ final class SmoothScroll {
     private static final Object KEY = new Object();
     private static final Object WHEEL_KEY = new Object();
 
-    // 1.0≈40px 3.0 过快
+    // Cap one wheel event at 56px so a high-resolution wheel cannot skip a screen.
     static final double DEFAULT_WHEEL_SPEED = 1.0;
+
+    private static final double MAX_WHEEL_STEP = 56.0;
+
+    private static final double MAX_GESTURE_STEP = 96.0;
+
+    private static final double MAX_TARGET_LEAD_RATIO = 0.75;
+
+    private static final double MIN_TARGET_LEAD = 96.0;
+
+    private static final double MAX_VELOCITY = 2200.0;
 
     private static final double OMEGA = 20.0;
 
     private static final double SNAP = 0.25;
 
-    private static final double MAX_FRAME = 0.05;
+    private static final double MAX_FRAME = 0.04;
 
     private static final double SUB_STEP = 0.008;
 
@@ -113,9 +123,11 @@ final class SmoothScroll {
             dx = dy;
             dy = 0;
         }
+        boolean gesture = e.isDirect() || e.getTouchCount() > 0 || e.isInertia();
         double speed = wheelSpeed();
-        double px = -dx * speed;
-        double py = -dy * speed;
+        double limit = gesture ? MAX_GESTURE_STEP : MAX_WHEEL_STEP;
+        double px = limitStep(-dx * speed, limit);
+        double py = limitStep(-dy * speed, limit);
         if (py != 0 && overflow(false) <= 0.5 && overflow(true) > 0.5) {
             px = py;
             py = 0;
@@ -123,8 +135,9 @@ final class SmoothScroll {
             py += px;
             px = 0;
         }
+        px = limitStep(px, limit);
+        py = limitStep(py, limit);
 
-        boolean gesture = e.isDirect() || e.getTouchCount() > 0 || e.isInertia();
         boolean moved;
         if (gesture || instant()) {
             moved = scrollBy(true, px);
@@ -170,6 +183,9 @@ final class SmoothScroll {
             axis.active = true;
         }
         double next = clamp(axis.target + delta, 0, over);
+        double view = viewSize(horizontal);
+        double lead = Math.max(MIN_TARGET_LEAD, view * MAX_TARGET_LEAD_RATIO);
+        next = clamp(next, Math.max(0, axis.current - lead), Math.min(over, axis.current + lead));
         boolean moved = Math.abs(next - position) > 0.01;
         if (moved && axis.velocity * delta < 0 && Math.abs(axis.velocity) > 150) {
             axis.velocity = 0;
@@ -228,6 +244,7 @@ final class SmoothScroll {
         for (int i = 0; i < steps; i++) {
             double acceleration = stiffness * (goal - axis.current) - damping * axis.velocity;
             axis.velocity += acceleration * h;
+            axis.velocity = clamp(axis.velocity, -MAX_VELOCITY, MAX_VELOCITY);
             double next = axis.current + axis.velocity * h;
             double limited = clamp(next, 0, over);
             if (limited != next) axis.velocity = 0; // 撞到边界别回弹
@@ -269,10 +286,13 @@ final class SmoothScroll {
         Node content = pane.getContent();
         if (content == null) return 0;
         javafx.geometry.Bounds bounds = content.getLayoutBounds();
-        javafx.geometry.Bounds viewport = pane.getViewportBounds();
         double contentSize = horizontal ? bounds.getWidth() : bounds.getHeight();
-        double viewSize = horizontal ? viewport.getWidth() : viewport.getHeight();
-        return Math.max(0, contentSize - viewSize);
+        return Math.max(0, contentSize - viewSize(horizontal));
+    }
+
+    private double viewSize(boolean horizontal) {
+        javafx.geometry.Bounds viewport = pane.getViewportBounds();
+        return horizontal ? viewport.getWidth() : viewport.getHeight();
     }
 
     private double position(boolean horizontal) {
@@ -364,7 +384,8 @@ final class SmoothScroll {
         }
         if (effect != null) {
             javafx.geometry.Bounds bounds = node.getLayoutBounds();
-            if (bounds.getWidth() * bounds.getHeight() >= 200_000) {
+            // Card shadows are expensive under software rendering; suspend them while scrolling.
+            if (bounds.getWidth() * bounds.getHeight() >= 20_000) {
                 out.add(new EffectNode(node, effect));
             }
         }
@@ -427,6 +448,10 @@ final class SmoothScroll {
 
     private static double clamp(double v, double min, double max) {
         return v < min ? min : Math.min(v, max);
+    }
+
+    private static double limitStep(double value, double limit) {
+        return clamp(value, -limit, limit);
     }
 
     private static final class Axis {

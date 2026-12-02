@@ -277,16 +277,13 @@ public final class Boot {
                 System.setProperty("javafx.animation.pulse", String.valueOf(fps));
                 System.setProperty("prism.targetvblank", String.valueOf(fps));
             }
-            boolean lowMemory = lowMemoryMode(p.getProperty("SystemLowMemoryMode", "on"));
+            boolean lowMemory = lowMemoryMode(p.getProperty("SystemLowMemoryMode", "auto"));
             System.setProperty("tcl.lowMemory", Boolean.toString(lowMemory));
-            if (lowMemory) {
-                // 低内存模式默认软件渲染，省掉 D3D 管线与显存映射
-                System.setProperty("prism.order", "sw");
-                System.setProperty("prism.forceGPU", "false");
-                System.setProperty("prism.vsync", "false");
-            }
-            if ("true".equalsIgnoreCase(p.getProperty("SystemDisableHardwareAcceleration", "false"))) {
-                // 关闭 GPU 管线 兼容老显卡与远程桌面
+            boolean disableGpu = "true".equalsIgnoreCase(
+                    p.getProperty("SystemDisableHardwareAcceleration", "false"));
+            System.setProperty("tcl.disableHardwareAcceleration", Boolean.toString(disableGpu));
+            if (disableGpu) {
+                // Low-memory mode only limits heap; the GPU pipeline is disabled by the explicit compatibility option.
                 System.setProperty("prism.order", "sw");
                 System.setProperty("prism.forceGPU", "false");
                 System.setProperty("prism.vsync", "false");
@@ -314,7 +311,7 @@ public final class Boot {
         if (mode.equals("on") || mode.equals("true") || mode.equals("1")) return true;
         if (mode.equals("off") || mode.equals("false") || mode.equals("0")) return false;
         long total = totalMemory();
-        // 自动模式只在小内存机器上关闭硬件加速，避免影响高配机器的动画
+        // Auto enables heap limits only on low-memory machines; rendering stays on the platform default.
         return total > 0 && total <= 8L * 1024 * 1024 * 1024;
     }
 
