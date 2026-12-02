@@ -80,18 +80,41 @@ public final class ZhEngineInstaller {
     }
 
     public static Manifest fetchManifest() throws IOException {
-        IOException last = null;
-        for (String base : bases()) {
-            try {
-                String text = Http.getOnce(base + "version.txt?t=" + System.currentTimeMillis(),
-                        Map.of("Cache-Control", "no-cache"), 8);
-                Manifest m = parse(text, base);
-                if (m != null) return m;
-            } catch (IOException e) {
-                last = e;
-            }
+        List<String> list = bases();
+        if (list.size() == 1) return fetchOne(list.get(0));
+        java.util.concurrent.atomic.AtomicReference<Manifest> found =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<IOException> last =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.CountDownLatch latch =
+                new java.util.concurrent.CountDownLatch(list.size());
+        for (String base : list) {
+            Http.pool().execute(() -> {
+                try {
+                    Manifest m = fetchOne(base);
+                    if (m != null) found.compareAndSet(null, m);
+                } catch (IOException e) {
+                    last.compareAndSet(null, e);
+                } finally {
+                    latch.countDown();
+                }
+            });
         }
-        throw last != null ? last : new IOException(Lang.t("无法获取引擎信息"));
+        try {
+            latch.await(6, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        Manifest m = found.get();
+        if (m != null) return m;
+        IOException e = last.get();
+        throw e != null ? e : new IOException(Lang.t("无法获取引擎信息"));
+    }
+
+    private static Manifest fetchOne(String base) throws IOException {
+        String text = Http.getOnce(base + "version.txt?t=" + System.currentTimeMillis(),
+                Map.of("Cache-Control", "no-cache"), 5);
+        return parse(text, base);
     }
 
     private static Manifest parse(String text, String base) {
@@ -126,6 +149,8 @@ public final class ZhEngineInstaller {
             sessionPrompted = false;
             return;
         }
+        AtomicBoolean cancelled = new AtomicBoolean();
+        showLoading(win, cancelled);
         Thread thread = new Thread(() -> {
             Manifest m = null;
             String error = null;
@@ -136,7 +161,12 @@ public final class ZhEngineInstaller {
             }
             final Manifest found = m;
             final String err = error;
-            Platform.runLater(() -> showCard(win, found, err, false, null));
+            Platform.runLater(() -> {
+                if (cancelled.get()) return;
+                win.setModalCloseHook(null);
+                win.closeModal();
+                showCard(win, found, err, false, null);
+            });
         }, "TCL-ZhEngine-Prompt");
         thread.setDaemon(true);
         thread.start();
@@ -183,6 +213,39 @@ public final class ZhEngineInstaller {
         }, "TCL-ZhEngine-Check");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    private static void showLoading(MainWindow win, AtomicBoolean cancelled) {
+        VBox card = new VBox(0);
+        card.setPadding(new Insets(22, 22, 23, 22));
+        card.setPrefWidth(430);
+        card.setMinWidth(410);
+        card.setBackground(Ui.fill(Theme.dialogBg, 7));
+        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
+
+        Label title = Ui.semi(Lang.t("下载中文搜索引擎"), 23, Theme.accentDark);
+        title.setPadding(new Insets(0, 70, 9, 7));
+        Region line = Ui.line(Theme.accentDark, 2);
+        line.setMaxWidth(Double.MAX_VALUE);
+
+        Label body = Ui.label(Lang.t("正在读取引擎信息…"), 14, Theme.text);
+        body.setPadding(new Insets(13, 10, 12, 7));
+        ProgressBar bar = new ProgressBar(-1);
+        bar.setMaxWidth(Double.MAX_VALUE);
+        bar.setPrefHeight(6);
+
+        HBox actions = new HBox(12);
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        StackPane cancel = Ui.button(Lang.t("以后再说"), Ui.BTN_NORMAL, () -> {
+            cancelled.set(true);
+            win.setModalCloseHook(null);
+            win.closeModal();
+        });
+        actions.getChildren().add(cancel);
+
+        card.getChildren().addAll(title, line, body, bar, actions);
+        win.showModal(card, true);
+        win.setModalCloseHook(() -> cancelled.set(true));
     }
 
     private static void showCard(MainWindow win, Manifest m, String error, boolean update,
