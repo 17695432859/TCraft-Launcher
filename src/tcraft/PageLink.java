@@ -651,13 +651,12 @@ public class PageLink implements Page {
     private static Map<String, Object> decodePlain(String raw) {
         if (raw == null) return null;
         String text = raw.replace('：', ':').replace('\u3000', ' ').trim();
-        // Some chat clients flatten line breaks into a literal "?R".
+        // Some chat clients flatten line breaks into a literal "?R"
         text = text.replaceAll("(?i)\\?r\\s*", "");
         if (text.isEmpty() || text.length() > 4000) return null;
         java.util.Map<String, String> kv = new java.util.HashMap<>();
 
-        // A pasted code can be flattened into one line, so split on field labels
-        // instead of treating the rest of the line as one value.
+        // pasted code may flatten to one line; split on field labels, not line rest
         java.util.regex.Pattern label = java.util.regex.Pattern.compile(
                 "(?i)(房间|密钥|端口|节点\\s*ID|节点|版本|room|secret|port|node\\s*id|node|version)\\s*:\\s*");
         java.util.regex.Matcher m = label.matcher(text);
@@ -685,7 +684,7 @@ public class PageLink implements Page {
             }, value);
         }
 
-        // The header carries the protocol version; parse it separately.
+        // The header carries the protocol version; parse it separately
         java.util.regex.Matcher head = java.util.regex.Pattern
                 .compile("(?i)(?:TCL联机码|TCL Link Code)\\s+(\\d+)").matcher(text);
         if (head.find()) kv.putIfAbsent("v", head.group(1));
@@ -929,7 +928,6 @@ public class PageLink implements Page {
                 state = State.LOADING;
                 win.reloadPageIf("link");
             });
-            // 页内只显示状态 详情进弹窗
             Errors.panic("无法建立联机", e);
         }
     }

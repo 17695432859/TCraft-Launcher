@@ -183,7 +183,6 @@ public final class Processes {
             this.durationMs = durationMs;
         }
 
-        /// Returns `true` when the command exited with code `0` and did not time out.
         public boolean success() {
             return !timedOut && exitCode == 0;
         }

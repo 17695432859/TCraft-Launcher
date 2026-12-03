@@ -16,7 +16,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/// Plugin project templates and capability entry points shown on the plugins page.
 final class PluginDev {
 
     private static final String DOCS = PluginsPage.DOCS;

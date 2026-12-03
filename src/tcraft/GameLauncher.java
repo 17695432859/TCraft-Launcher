@@ -210,7 +210,6 @@ public final class GameLauncher {
 
     public static List<MissingFile> scanMissing(Data.Instance instance) throws Exception {
         Path game = gameDirOf(instance);
-        // 按 target 去重
         Map<Path, MissingFile> out = new java.util.LinkedHashMap<>();
         List<Map<String, Object>> chain = readChain(game, instance.version);
         if (chain.isEmpty()) throw new Exception(Lang.t("版本 JSON 无效或不存在：") + instance.version);
@@ -572,8 +571,7 @@ public final class GameLauncher {
 
         Data.Account account = data.account();
         if (account != null && "msa".equals(account.userType)) {
-            // A refresh token is single-use; serialize per account so a concurrent
-            // skin refresh cannot rotate the token out from under us.
+            // refresh token single-use; serialize per account so skin refresh cannot rotate it
             synchronized (account) {
                 boolean overdue = account.expiresAt == 0 || System.currentTimeMillis() > account.expiresAt;
                 boolean valid = true;
@@ -581,7 +579,7 @@ public final class GameLauncher {
                     try {
                         valid = MsAuth.validate(account.accessToken);
                     } catch (java.io.IOException net) {
-                        // Network failure is not proof the token is invalid; keep it.
+                        // Network failure is not proof the token is invalid; keep it
                         data.log("无法验证微软登录状态，将沿用现有令牌：" + Log.describe(net));
                     } catch (Exception e) {
                         // 校验失败不算有效
@@ -952,14 +950,12 @@ public final class GameLauncher {
             throw cancelException();
         }
         data.launchLog("游戏目录：" + run);
-        // 诊断看游戏 latest.log
         data.launchLog("已启动游戏进程，PID " + process.pid());
         data.log("启动游戏：" + instance.version + "（PID " + process.pid() + "）");
         Thread reader = new Thread(() -> {
             try (BufferedReader br = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = br.readLine()) != null) {
-                    // Append to the ring buffer.
                     data.launchLog(line);
                     if (onLog != null) {
                         try {
@@ -976,7 +972,6 @@ public final class GameLauncher {
         return process;
     }
 
-    /// Waits for the game window, process exit, or cancellation. No fixed grace period.
     public static boolean waitForWindow(Process process, BooleanSupplier ready, BooleanSupplier cancelled) {
         if (process == null) return false;
         BooleanSupplier stop = cancelled == null ? () -> false : cancelled;
@@ -1000,7 +995,6 @@ public final class GameLauncher {
         return false;
     }
 
-    /// Dispatches to the native window probe for the current OS.
     private static boolean hasWindow(long pid) {
         if (Shell.windows()) return windowsHasWindow(pid);
         if (Shell.mac()) return macHasWindow(pid);
@@ -1008,7 +1002,6 @@ public final class GameLauncher {
         return false;
     }
 
-    /// Returns whether `tasklist` reports a visible window title for the PID.
     private static boolean windowsHasWindow(long pid) {
         Process task = null;
         try {
@@ -1034,7 +1027,6 @@ public final class GameLauncher {
         }
     }
 
-    /// Returns whether System Events can see a window owned by the PID.
     private static boolean macHasWindow(long pid) {
         String script = "tell application \"System Events\" to count windows of (first process whose unix id is "
                 + pid + ")";
@@ -1046,7 +1038,6 @@ public final class GameLauncher {
         }
     }
 
-    /// Tries xdotool and wmctrl; both are optional and X11-only.
     private static boolean linuxHasWindow(long pid) {
         String xdo = readCommand(new String[]{"xdotool", "search", "--onlyvisible", "--pid",
                 Long.toString(pid)}, 2500);
@@ -1062,7 +1053,6 @@ public final class GameLauncher {
         return false;
     }
 
-    /// Runs a short-lived probe and returns trimmed output; timeout kills the process.
     private static String readCommand(String[] command, long timeoutMillis) {
         Process process = null;
         try {
@@ -1238,7 +1228,7 @@ public final class GameLauncher {
 
     private static Path prepareAssetsRoot(Path game, String assetId) {
         Path assets = game.resolve("assets");
-        // assetId 来自版本 JSON 拼进 indexes/virtual 路径 禁分隔符和 ..
+        // assetId 来自版本 JSON 拼进 indexes/virtual 路径 禁分隔符和 .
         if (assetId == null || !assetId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")) {
             Data.get().log("资源索引 id 不合法，已忽略：" + assetId);
             return assets;
@@ -1406,8 +1396,8 @@ public final class GameLauncher {
             if (Files.isRegularFile(jar)) return;
             throw e;
         }
-        // The metadata format changed in 2026: the artifact fields are now at
-        // the top level and checksums.sha256 replaces the old SHA-1 value.
+        // Newer metadata keeps artifact fields at top level with checksums.sha256;
+        // older responses nest them under `artifact` and may only provide SHA-1
         Map<String, Object> root = Json.obj(Json.parse(text));
         Map<String, Object> artifact = root.get("artifact") instanceof Map
                 ? Json.obj(root.get("artifact"))

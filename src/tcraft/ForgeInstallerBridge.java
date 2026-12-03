@@ -11,11 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
 
-/// Runs the Forge or NeoForge installer in-process so the installer can use a download mirror.
-///
-/// The installer exposes a private `mirror` field and a processor list, but those types are only
-/// present inside the installer jar. Reflection keeps this bridge independent of the installer
-/// version while still letting us set the mirror and skip processors whose files are prefetched.
+// installer internals live only in its jar; reflection keeps this version-independent
 public final class ForgeInstallerBridge {
 
     private static final String FORGE_PACKAGE = "net.minecraftforge.installer";

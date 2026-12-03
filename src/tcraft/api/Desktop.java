@@ -32,7 +32,6 @@ public final class Desktop {
     Desktop() {
     }
 
-    /// Returns the primary screen size.
     public Dimension screenSize() {
         return Toolkit.getDefaultToolkit().getScreenSize();
     }
@@ -46,7 +45,6 @@ public final class Desktop {
         return target;
     }
 
-    /// Returns the color of one screen pixel.
     public Color pixelColor(int x, int y) {
         return robot().getPixelColor(x, y);
     }

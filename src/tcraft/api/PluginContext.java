@@ -44,57 +44,46 @@ public final class PluginContext {
         this.launcher = new Launcher(host);
     }
 
-    /// Returns the manifest snapshot.
     public PluginInfo info() {
         return host.info();
     }
 
-    /// Returns the plugin id.
     public String id() {
         return host.info().id;
     }
 
-    /// Returns the plugin display name.
     public String name() {
         return host.info().name;
     }
 
-    /// Returns the plugin version.
     public String version() {
         return host.info().version;
     }
 
-    /// Returns the running launcher version.
     public String launcherVersion() {
         return host.launcherVersion();
     }
 
-    /// Returns the plugin data directory `.tcl/plugins/.data/<id>`.
     public Path dataDir() {
         return host.info().dir;
     }
 
-    /// Returns the UI extension API.
     public Ui ui() {
         return ui;
     }
 
-    /// Returns the command API.
     public Commands commands() {
         return commands;
     }
 
-    /// Returns the dialog API.
     public Dialogs dialogs() {
         return dialogs;
     }
 
-    /// Returns the key-value storage API.
     public Storage storage() {
         return storage;
     }
 
-    /// Returns the event API.
     public Events events() {
         return events;
     }
@@ -124,7 +113,6 @@ public final class PluginContext {
         return desktop;
     }
 
-    /// Returns the per-plugin background scheduler.
     public Scheduler scheduler() {
         return scheduler;
     }
@@ -139,7 +127,6 @@ public final class PluginContext {
         return launcher;
     }
 
-    /// Returns the main window stage.
     public Stage stage() {
         return host.stage();
     }

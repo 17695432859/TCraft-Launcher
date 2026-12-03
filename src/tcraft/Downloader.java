@@ -821,7 +821,6 @@ public final class Downloader {
                     "{\"profiles\":{},\"settings\":{\"enableSnapshots\":false,\"enableAdvanced\":false},"
                             + "\"version\":3}", StandardCharsets.UTF_8);
         }
-        // 安装器日志落文件
         Path logFile = installer.getParent().resolve(loader.toLowerCase(java.util.Locale.ROOT) + "-" + mc + ".log");
         Files.createDirectories(logFile.getParent());
         ForgePrefetch prefetch = prefetchInstallerLibraries(task, installer, game, loader, mc);
@@ -1474,7 +1473,7 @@ public final class Downloader {
         try {
             String name = target.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
             if (sha1 != null) {
-                // Reinstalling the same version would otherwise re-hash hundreds of MB of libraries.
+                // Reinstalling the same version would otherwise re-hash hundreds of MB of libraries
                 String key = target.toAbsolutePath() + "|" + Files.size(target) + "|"
                         + Files.getLastModifiedTime(target).toMillis() + "|"
                         + sha1.toLowerCase(java.util.Locale.ROOT);

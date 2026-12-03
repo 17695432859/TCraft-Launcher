@@ -500,7 +500,7 @@ public class PageInstance implements Page {
         return rows;
     }
 
-    // Another instance in the same game folder still uses this version; keep its files.
+    // Another instance in the same game folder still uses this version; keep its files
     private boolean versionDirShared(Data.Instance ins, java.nio.file.Path dir) {
         if (dir == null || ins.version == null) return false;
         java.nio.file.Path base = Isolation.base(ins).toAbsolutePath().normalize();
@@ -1070,7 +1070,7 @@ public class PageInstance implements Page {
                 for (Data.Instance i : data.instances) {
                     String folder = i.folder == null || i.folder.isEmpty() ? "" : java.nio.file.Paths.get(i.folder)
                             .toAbsolutePath().normalize().toString();
-                    // Windows and macOS filesystems are usually case-insensitive.
+                    // Windows and macOS filesystems are usually case-insensitive
                     if ((caseInsensitiveFs ? folder.equalsIgnoreCase(folderKey) : folder.equals(folderKey))
                             && (i.name.equals(name) || name.equals(i.version))) exists = true;
                 }
@@ -1170,7 +1170,6 @@ public class PageInstance implements Page {
         Data.FolderItem existing = null;
         for (Data.FolderItem folder : data.folders) {
             String known = java.nio.file.Paths.get(folder.path).toAbsolutePath().normalize().toString();
-            // Windows and macOS filesystems are usually case-insensitive.
             if (caseInsensitiveFs ? known.equalsIgnoreCase(path) : known.equals(path)) {
                 existing = folder;
                 break;

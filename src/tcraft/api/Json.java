@@ -19,22 +19,18 @@ public final class Json {
         return out.toString();
     }
 
-    /// Returns a map view or an empty map.
     public Map<String, Object> object(Object value) {
         return tcraft.Json.obj(value);
     }
 
-    /// Returns a nested map view or an empty map.
     public Map<String, Object> object(Object value, String key) {
         return tcraft.Json.obj(tcraft.Json.obj(value).get(key));
     }
 
-    /// Returns a list view or an empty list.
     public List<Object> array(Object value) {
         return tcraft.Json.arr(value);
     }
 
-    /// Returns a nested list view or an empty list.
     public List<Object> array(Object value, String key) {
         return tcraft.Json.arr(tcraft.Json.obj(value).get(key));
     }

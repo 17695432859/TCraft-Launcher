@@ -110,7 +110,6 @@ public final class Ui {
         return r;
     }
 
-    // 通用分页条
     public static HBox pager(int page, int totalPages, int totalItems,
                              java.util.function.IntConsumer onPage) {
         int pages = Math.max(1, totalPages);
@@ -207,7 +206,6 @@ public final class Ui {
             if (title == null) title = "";
             setBackground(glassFill(14));
             setBorder(glassBorder(14));
-            setEffect(glow);
             setAlignment(Pos.TOP_LEFT);
             setMaxWidth(Double.MAX_VALUE);
             // clip 会裁掉 DropShadow
@@ -253,16 +251,21 @@ public final class Ui {
                 });
             }
 
-            // DropShadow 无 opacity 用 alpha
+            // DropShadow 无 opacity 用 alpha；只在悬停时挂效果，避免每张卡常驻渲染面
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
+                hovered = true;
+                setEffect(glow);
                 animateGlow(true);
                 titleLabel.setTextFill(Theme.accentDark);
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
+                hovered = false;
                 animateGlow(false);
                 titleLabel.setTextFill(Theme.text);
             });
         }
+
+        private boolean hovered;
 
         private void animateGlow(boolean hover) {
             double radius = hover ? 11 : 5;
@@ -271,6 +274,7 @@ public final class Ui {
             if (getHeight() > 260) {
                 glow.setRadius(radius);
                 glow.setColor(color);
+                if (!hover) setEffect(null);
                 return;
             }
             Timeline anim = hover ? glowOn : glowOff;
@@ -281,6 +285,7 @@ public final class Ui {
                 if (hover) glowOn = anim;
                 else glowOff = anim;
             }
+            if (!hover) anim.setOnFinished(e -> { if (!hovered) setEffect(null); });
             anim.playFromStart();
         }
 
@@ -400,7 +405,7 @@ public final class Ui {
                             new KeyValue(clip.heightProperty(), height, Interpolator.EASE_OUT)));
                     t.setOnFinished(e -> {
                         content.setClip(null);
-                        setEffect(glow);
+                        if (hovered) setEffect(glow);
                     });
                     toggleAnim = t;
                     t.play();
@@ -416,7 +421,7 @@ public final class Ui {
                     t.setOnFinished(e -> {
                         content.setMaxHeight(Region.USE_COMPUTED_SIZE);
                         content.setCache(false);
-                        setEffect(glow);
+                        if (hovered) setEffect(glow);
                     });
                     toggleAnim = t;
                     t.play();
@@ -434,7 +439,7 @@ public final class Ui {
             content.setTranslateY(0);
             content.setCache(false);
             content.setClip(null);
-            setEffect(glow);
+            if (hovered) setEffect(glow);
             toggleAnim = null;
             collapsed = true;
             updateChevron();
@@ -446,7 +451,7 @@ public final class Ui {
                 toggleAnim = null;
             }
             content.setCache(false);
-            setEffect(glow);
+            if (hovered) setEffect(glow);
         }
 
         private void updateChevron() {
@@ -670,7 +675,7 @@ public final class Ui {
                 lab.setTextFill(from.interpolate(to, f));
             }
         };
-        // startExclusive already plays it; playing twice restarts the tween from 0.
+        // startExclusive already plays it; playing twice restarts the tween from 0
         startExclusive(owner, "uiTextFill", t);
     }
 
@@ -693,7 +698,6 @@ public final class Ui {
             return new MenuRow(title, icon, action, false, false);
         }
 
-        // 原地换内容
         public static MenuRow submenu(String title, String icon, Runnable action) {
             return new MenuRow(title, icon, action, false, true);
         }
@@ -703,14 +707,12 @@ public final class Ui {
         }
     }
 
-    // 二级菜单复用卡片
     private static javafx.stage.Popup activeMenu;
 
     public static javafx.stage.Popup activeMenu() {
         return activeMenu;
     }
 
-    // 换内容时复用
     public static VBox menuRows(MenuRow... rows) {
         VBox box = new VBox(0);
         for (MenuRow row : rows) {
@@ -825,7 +827,6 @@ public final class Ui {
         return popup;
     }
 
-    // 同卡换内容
     public static void swapMenuCard(javafx.stage.Popup popup, javafx.scene.Node content, double width) {
         if (popup == null || !popup.isShowing() || popup.getContent().isEmpty()) return;
         javafx.scene.Node old = popup.getContent().get(0);
@@ -1216,7 +1217,7 @@ public final class Ui {
                 tint(glyph, from.interpolate(to, f));
             }
         };
-        // startExclusive already plays it; playing twice restarts the tween from 0.
+        // startExclusive already plays it; playing twice restarts the tween from 0
         startExclusive(owner, "uiIconTint", t);
     }
 
@@ -2026,6 +2027,7 @@ public final class Ui {
     public static final class SearchBox extends StackPane {
         public final TextField field;
         private final StackPane clearBtn;
+        private final DropShadow glow = new DropShadow(5, 0, 0, Color.web("#343d4a", 0.07));
         private Timeline glowOn;
         private Timeline glowOff;
 
@@ -2035,8 +2037,6 @@ public final class Ui {
             setPrefHeight(40);
             setMaxHeight(40);
             setBackground(fill(Theme.cardBg, 14));
-            DropShadow glow = new DropShadow(5, 0, 0, Color.web("#343d4a", 0.07));
-            setEffect(glow);
             setMaxWidth(Double.MAX_VALUE);
             field = new TextField();
             field.setPromptText(Lang.t(hint));
@@ -2063,6 +2063,7 @@ public final class Ui {
             content.setAlignment(Pos.CENTER_LEFT);
             getChildren().add(content);
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
+                setEffect(glow);
                 if (glowOn == null) {
                     glowOn = new Timeline(new KeyFrame(Duration.millis(160),
                             new KeyValue(glow.radiusProperty(), 11, EASE_OUT_FLUENT),
@@ -2077,12 +2078,13 @@ public final class Ui {
                             new KeyValue(glow.colorProperty(), Color.web("#343d4a", 0.07), EASE_OUT_FLUENT)));
                 }
                 glowOff.playFromStart();
+                glowOff.setOnFinished(ev -> { if (!isHover()) setEffect(null); });
             });
             field.textProperty().addListener((o, a, b) -> {
                 boolean has = b != null && !b.isEmpty();
                 Timeline t = new Timeline(new KeyFrame(Duration.millis(100),
                         new KeyValue(clearBtn.opacityProperty(), has ? 1 : 0)));
-                // Each keystroke used to stack another timeline on the same property.
+                // Prevent the previous clear-button fade from stacking on the same property
                 startExclusive(this, "uiSearchClear", t);
                 clearBtn.setMouseTransparent(!has);
             });
@@ -2128,7 +2130,7 @@ public final class Ui {
     }
 
     public static ImageView image(String file, double w, double h, boolean rounded) {
-        Image img = Theme.loadImage(file);
+        Image img = Theme.loadImage(file, (int) Math.ceil(w), (int) Math.ceil(h));
         ImageView iv = new ImageView(img);
         iv.setFitWidth(w);
         iv.setFitHeight(h);
@@ -2352,12 +2354,12 @@ public final class Ui {
         return pill;
     }
 
-    // 加载卡片
     public static final class LoadCard extends StackPane {
         private static final double BAR_W = 300;
         private final Label titleLabel;
         private final Label stageLabel;
         private final Label pctLabel;
+        private final StackPane bar;
         private final javafx.scene.shape.Rectangle fill;
         private Timeline loop;
         private boolean indeterminate = true;
@@ -2369,9 +2371,11 @@ public final class Ui {
             setBorder(glassBorder(10));
             setPadding(new Insets(16, 20, 16, 20));
             titleLabel = bold(title, 13.5, Theme.text);
+            titleLabel.setMaxWidth(Double.MAX_VALUE);
+            titleLabel.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
             stageLabel = label(stage == null ? "" : stage, 12, Theme.gray2);
             pctLabel = label("", 11, Theme.gray3);
-            StackPane bar = new StackPane();
+            bar = new StackPane();
             bar.setMaxWidth(BAR_W);
             javafx.scene.shape.Rectangle track = new javafx.scene.shape.Rectangle(BAR_W, 4);
             track.setArcWidth(4);
@@ -2383,10 +2387,17 @@ public final class Ui {
             fill.setFill(Theme.accent);
             StackPane.setAlignment(fill, Pos.CENTER_LEFT);
             bar.getChildren().addAll(track, fill);
+            bar.setVisible(false);
+            bar.setManaged(false);
+            Loading pickaxe = new Loading(56, 40, null);
+            pickaxe.start();
+            HBox head = new HBox(10, pickaxe, titleLabel);
+            head.setAlignment(Pos.CENTER_LEFT);
+            HBox.setHgrow(titleLabel, Priority.ALWAYS);
             HBox foot = new HBox(8, stageLabel, new Region(), pctLabel);
             HBox.setHgrow(foot.getChildren().get(1), Priority.ALWAYS);
             foot.setMaxWidth(BAR_W);
-            VBox box = new VBox(9, titleLabel, bar, foot);
+            VBox box = new VBox(9, head, bar, foot);
             box.setFillWidth(true);
             getChildren().add(box);
             // 脱离场景即停表
@@ -2404,12 +2415,16 @@ public final class Ui {
         public void setProgress(double value) {
             if (value < 0) {
                 indeterminate = true;
-                startLoop();
+                bar.setVisible(false);
+                bar.setManaged(false);
+                stopLoop();
                 pctLabel.setText("");
                 return;
             }
             indeterminate = false;
             stopLoop();
+            bar.setVisible(true);
+            bar.setManaged(true);
             double v = Math.max(0, Math.min(1, value));
             fill.setTranslateX(0);
             fill.setWidth(BAR_W * v);
@@ -2420,6 +2435,7 @@ public final class Ui {
             stopLoop();
             indeterminate = true;
             fill.setWidth(70);
+            if (!bar.isVisible()) return;
             Timeline t = new Timeline(
                     new KeyFrame(Duration.ZERO, new KeyValue(fill.translateXProperty(), -70)),
                     new KeyFrame(Duration.millis(1100), new KeyValue(fill.translateXProperty(), BAR_W,

@@ -93,7 +93,7 @@ public final class Imports {
         worker.start();
     }
 
-    // Copy to a sibling temp file first so a failed copy never leaves a truncated mod behind.
+    // Copy to a sibling temp file first so a failed copy never leaves a truncated mod behind
     private static void copyInto(Path source, Path destination) throws java.io.IOException {
         Path tmp = destination.resolveSibling(destination.getFileName() + ".tcl-import.tmp");
         try {

@@ -176,7 +176,7 @@ public class PageSetup implements Page {
                 data.set("SystemMaxThreads", "64");
                 data.set("SystemSpeedLimit", "");
                 data.set("SystemCurseKey", "");
-                data.set("SystemMirrorMode", 3);
+                data.set("SystemMirrorMode", 1);
                 data.set("SystemMirrorUrl", "");
                 data.set("SystemUpdateMirrorMode", 1);
                 data.set("SystemUpdateMirrorUrl", "");
@@ -1418,7 +1418,7 @@ public class PageSetup implements Page {
                     win.toast("已复制识别码", Data.offlineUuid(System.getProperty("user.name")), 1);
                 }));
         other.add(dataBtns);
-        other.add(directCheck("每次启动时检查更新", "CheckUpdateOnStartup", true));
+        other.add(directCheck("进入下载页时自动检查启动器更新", "CheckUpdateOnStartup", true));
         other.add(directCheck("接收正式版更新提示", "ToolUpdateRelease", true));
         other.add(directCheck("接收测试版更新提示", "ToolUpdateSnapshot", false));
         other.add(directCheck("游戏语言自动设为中文（仅当游戏内为英文时）", "ToolHelpChinese", true));
@@ -1434,7 +1434,7 @@ public class PageSetup implements Page {
                         + "启动游戏后默认关闭启动器，重启生效。"), 0));
         other.add(directCheck("禁用硬件加速（下次启动生效，远程桌面/老显卡可用）",
                 "SystemDisableHardwareAcceleration", false));
-        other.add(Ui.hint("启动后从 GitHub Releases 读取最新版本与更新日志；发现新版本会弹窗提示，无法连接时会提示网络问题。", 0));
+        other.add(Ui.hint("进入下载页时从 GitHub Releases 读取最新版本与更新日志；发现新版本会弹窗提示，无法连接时不会影响下载页使用。", 0));
         HBox updateRow = new HBox(12);
         updateRow.setAlignment(Pos.CENTER_LEFT);
         updateRow.getChildren().addAll(
@@ -2253,7 +2253,9 @@ public class PageSetup implements Page {
         proxyNote.setText(Data.get().describeProxy());
 
         Ui.Card update = addCard(page, "TCL 检查更新");
-        update.add(directCheck("启动时自动检查更新", "CheckUpdateOnStartup", true));
+        update.add(directCheck("进入下载页时自动检查启动器更新", "CheckUpdateOnStartup", true));
+        update.add(directCheck("进入下载页时静默检查中文引擎更新", "AutoCheckZhEngine", true));
+        update.add(Ui.hint("中文引擎在后台检查，不显示检查过程；发现新版本时才弹出更新窗口。", 0));
         String[] updateNames = {"自动测速选最快（默认）", "官方源", "gh-proxy.com", "gh-proxy.org",
                 "ghfast.top", "ghproxy.net", "ghproxy.imciel.com", "自定义镜像"};
         int[] updateModes = {1, 0, 2, 3, 4, 5, 6, 7};
@@ -2289,8 +2291,8 @@ public class PageSetup implements Page {
                     clearMirrorCaches();
                 });
         comboRow(mirror, "Mod 镜像源",
-                new String[]{"官方源", "内置镜像（mod.mcimirror.top）", "手动填写", "自动测速（官方 / 内置镜像，默认）"},
-                Math.max(0, Math.min(3, data.getInt("SystemMirrorMode", 3))),
+                new String[]{"官方源", "内置镜像（mod.mcimirror.top，默认）", "手动填写", "自动测速（官方 / 内置镜像）"},
+                Math.max(0, Math.min(3, data.getInt("SystemMirrorMode", 1))),
                 i -> {
                     int mirrorModeValue = Math.max(0, Math.min(3, i));
                     data.set("SystemMirrorMode", mirrorModeValue);
@@ -2298,8 +2300,8 @@ public class PageSetup implements Page {
                     clearMirrorCaches();
                     data.save();
                 });
-        mirrorUrl.setDisable(data.getInt("SystemMirrorMode", 3) != 2);
-        Label mirrorHint = Ui.label("影响 Modrinth / CurseForge 的接口、图标与文件下载。默认自动测速，官方与内置镜像同时作为候选，下载时按测速结果择优；某个源失败会自动换另一个。"
+        mirrorUrl.setDisable(data.getInt("SystemMirrorMode", 1) != 2);
+        Label mirrorHint = Ui.label("默认使用内置镜像，失败自动回退官方；选择自动测速时才在官方与内置镜像之间测速择优。影响 Modrinth / CurseForge 的接口、图标与文件下载。"
                 + "内置镜像为第三方公益服务，也可以填自己的反代地址。", 12, Theme.gray3);
         mirrorHint.setWrapText(true);
         mirror.add(mirrorHint);

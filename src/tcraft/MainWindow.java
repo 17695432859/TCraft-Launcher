@@ -131,6 +131,8 @@ public final class MainWindow {
     public ResourceInfo pendingResource = null;
     private int switchToken;
     private boolean closing;
+    private PauseTransition backgroundTrimTask;
+    private boolean backgroundTrimmed;
 
     private String lastScreenSignature;
     private double baseOpacity = 1;
@@ -170,7 +172,6 @@ public final class MainWindow {
 
     private Popup langPopup;
 
-    /// In-flight fade-out of the global search overlay (cancelled when it is reopened).
     private FadeTransition searchCloseFade;
 
     private StackPane dropLayer;
@@ -180,6 +181,7 @@ public final class MainWindow {
     private Label titleInnerLabel;
 
     private int extraShown = -1;
+    private int shellTick;
 
     public MainWindow(Stage stage) {
         this.stage = stage;
@@ -245,7 +247,6 @@ public final class MainWindow {
                 : javafx.stage.StageStyle.UNDECORATED);
         stage.setScene(scene);
         stage.setTitle("TCraft Launcher");
-        // icon-256.png is packaged; Logo.png is excluded from release jars.
         Image winIcon = Theme.loadImage("icon-256.png");
         if (winIcon != null && winIcon.isError()) winIcon = null;
         if (winIcon == null) winIcon = Theme.loadImage("Logo.png");
@@ -281,6 +282,7 @@ public final class MainWindow {
         long tPage = System.nanoTime();
         startShellTimer();
         bindVideoWindowState();
+        installBackgroundTrim();
         Platform.runLater(() -> refreshVideoBackground(false));
         if (Boolean.getBoolean("tcl.time")) {
             data.log("阶段明细：frame " + (tFrame - tPhase) / 1_000_000
@@ -445,11 +447,85 @@ public final class MainWindow {
         else shellTimer.play();
     }
 
+    private void installBackgroundTrim() {
+        stage.iconifiedProperty().addListener((o, a, iconified) -> {
+            if (iconified) scheduleBackgroundTrim();
+            else restoreBackgroundPage();
+        });
+        stage.showingProperty().addListener((o, a, showing) -> {
+            if (showing) restoreBackgroundPage();
+            else scheduleBackgroundTrim();
+        });
+    }
+
+    private void scheduleBackgroundTrim() {
+        if (closing || (stage.isShowing() && !stage.isIconified())) return;
+        if (backgroundTrimTask != null) return;
+        backgroundTrimTask = new PauseTransition(Duration.millis(700));
+        backgroundTrimTask.setOnFinished(e -> {
+            backgroundTrimTask = null;
+            trimBackgroundMemory();
+        });
+        backgroundTrimTask.playFromStart();
+    }
+
+    private void restoreBackgroundPage() {
+        if (backgroundTrimTask != null) {
+            backgroundTrimTask.stop();
+            backgroundTrimTask = null;
+        }
+        if (!backgroundTrimmed) return;
+        backgroundTrimmed = false;
+        if (currentPage == null && pageHost != null && !closing) {
+            openPage(currentKey == null ? "launch" : currentKey, false);
+            applyBackground();
+        }
+    }
+
+    // 最小化或随游戏隐藏后，页面树和图片缓存不再常驻；恢复时按当前页重建。
+    private void trimBackgroundMemory() {
+        if (closing || (stage.isShowing() && !stage.isIconified())) return;
+        boolean blocked = hasOpenModal()
+                || (searchLayer != null && searchLayer.isVisible())
+                || (launchLayer != null && launchLayer.isVisible());
+        if (!blocked && leftHost != null && rightHost != null && currentPage != null) {
+            clearRefreshLoading();
+            cancelRightRefresh();
+            try {
+                hidePage(currentPage);
+            } catch (Exception ignored) {
+            }
+            leftHost.getChildren().clear();
+            rightHost.getChildren().clear();
+            currentPage = null;
+            curLeft = null;
+            curRight = null;
+            lastHiddenPage = null;
+            rightPendingHide = null;
+            backgroundTrimmed = true;
+            if (bgRect != null) {
+                bgRect.setFill(null);
+                bgRect.setVisible(false);
+            }
+            bgPaintImage = null;
+            bgPaintCache = null;
+        }
+        Theme.trimImageCache();
+        RemoteImages.trimMemory();
+        ModIcons.clearCache();
+        PackIcons.clearCache();
+        CurseForge.clearCache();
+        Modrinth.clearCache();
+        System.gc();
+    }
+
     private void updateExtras() {
-        String sig = screenSignature();
-        boolean screenChanged = !sig.equals(lastScreenSignature);
-        lastScreenSignature = sig;
-        fitWindowToScreen(screenChanged);
+        if ((shellTick++ & 3) == 0) {
+            String sig = screenSignature();
+            boolean screenChanged = !sig.equals(lastScreenSignature);
+            lastScreenSignature = sig;
+            fitWindowToScreen(screenChanged);
+        }
         if (extraLayer == null) return;
         boolean taskVisible = Tasks.INSTANCE.hasActive() && !"tasks".equals(currentKey);
         if (btnExtraTask != null) {
@@ -838,7 +914,6 @@ public final class MainWindow {
         double mw = media.getWidth(), mh = media.getHeight();
         double vw = body.getWidth(), vh = body.getHeight();
         if (mw <= 0 || mh <= 0 || vw <= 0 || vh <= 0) return;
-        // UniformToFill
         double scale = Math.max(vw / mw, vh / mh);
         double cw = Math.min(mw, vw / scale);
         double ch = Math.min(mh, vh / scale);
@@ -1001,9 +1076,8 @@ public final class MainWindow {
         frameShadowPlate = shadowPlate;
         shadowPlate.setBackground(Ui.fill(Color.WHITE, windowRadius()));
         shadowPlate.setEffect(Theme.shadow(22, 6, 0.35, Color.web("#2a3240")));
-        // The frame shadow is static; cache the blur instead of repainting it every pulse.
-        shadowPlate.setCache(true);
-        shadowPlate.setCacheHint(CacheHint.SPEED);
+        // 阴影常驻缓存会多占一块窗口大小的渲染面，交给 Prism 按脏区重绘
+        shadowPlate.setCache(false);
         shadowPlate.setMouseTransparent(true);
         frame.getChildren().add(shadowPlate);
         VBox frameBox = new VBox();
@@ -1032,7 +1106,7 @@ public final class MainWindow {
         modalLayer.addEventHandler(MouseEvent.MOUSE_CLICKED, e -> {
             if (e.getTarget() == modalLayer && modalDismissable) closeModal();
         });
-        // Block title bar and sidebar clicks while launching.
+        // block title bar and sidebar during launch
         root.addEventFilter(MouseEvent.MOUSE_PRESSED, this::blockLaunchOutsideClick);
         root.addEventFilter(MouseEvent.MOUSE_RELEASED, this::blockLaunchOutsideClick);
         root.addEventFilter(MouseEvent.MOUSE_CLICKED, this::blockLaunchOutsideClick);
@@ -1371,7 +1445,7 @@ public final class MainWindow {
             double barW = titleBar.getWidth() > 1 ? titleBar.getWidth() : stage.getWidth();
             if (barW <= 1) return;
 
-            // Reset to full size first so the measured width is stable while the badge name is hidden.
+            // measure at full size before hiding badge name
             boolean badgeVisible = badgeBox != null && badgeBox.isVisible();
             if (badgeVisible && badgeName != null) {
                 badgeName.setVisible(true);
@@ -1393,7 +1467,7 @@ public final class MainWindow {
                 return;
             }
 
-            // Scale the font before falling back to icons; a narrow window should not collapse immediately.
+            // scale font before icon fallback; narrow window should not collapse at once
             double fs = Math.max(9.0, Math.min(13.0, 13.0 * available / Math.max(1.0, fullNatural)));
             applyTitleCompact(fs);
             if (navBox.prefWidth(-1) <= available) {
@@ -1401,7 +1475,7 @@ public final class MainWindow {
                 return;
             }
 
-            // 9 px is the last text mode; collapse only when even that does not fit.
+            // 9 px is last text mode; collapse only below it
             if (fs > 9.0) {
                 applyTitleCompact(9.0);
                 if (navBox.prefWidth(-1) <= available) {
@@ -1650,8 +1724,6 @@ public final class MainWindow {
         bgRect = new Rectangle();
         bgRect.setManaged(false);
         bgRect.setMouseTransparent(true);
-        bgRect.setCache(true);
-        bgRect.setCacheHint(CacheHint.QUALITY);
         bgRect.setX(0);
         bgRect.setY(0);
         bgRect.widthProperty().bind(b.widthProperty());
@@ -2139,6 +2211,7 @@ public final class MainWindow {
         clearRefreshLoading();
         if (pageHidden(key)) key = firstVisiblePage();
         if (Objects.equals(currentKey, key) && currentPage != null && animate) return;
+        if ("download".equals(key)) Updates.checkOnDownloadPage(this);
         switch (key) {
             case "launch", "instance", "download", "link", "other" -> lastMainKey = key;
             default -> {
@@ -2244,7 +2317,7 @@ public final class MainWindow {
             lr.setMinWidth(0);
         }
         updatePageWidth();
-        // getWidth still reports the previous page before layout; size the cover from the computed width.
+        // getWidth lags one page before layout; use computed width for cover
         animateCover(currentLeftWidth);
         pageHost.setOpacity(1);
         if (left != null) {
@@ -2266,9 +2339,6 @@ public final class MainWindow {
         bindBackToTop(right);
     }
 
-    /// Fits the sidebar to the widest visible navigation label.
-    ///
-    /// Long labels keep the declared cap and are ellipsized by `Ui.ListItem`.
     private double fitLeftWidth(Node left, double declared) {
         if (left == null || declared <= 0 || declared > 220) return declared;
         List<Ui.ListItem> items = new ArrayList<>();
@@ -2288,7 +2358,7 @@ public final class MainWindow {
             Insets insets = region.getInsets();
             if (insets != null) padding = insets.getLeft() + insets.getRight();
         }
-        // ListItem chrome: 5 selection bar, 5 padding, 34 icon, 11 icon gaps, 22 action, 8 trailing.
+        // ListItem chrome: 5 selection, 5 padding, 34 icon, 11 gaps, 22 action, 8 trailing
         double natural = Math.ceil(textWidth) + padding + 86;
         return Math.max(136, Math.min(declared, natural));
     }
@@ -2813,7 +2883,7 @@ public final class MainWindow {
             // 图形环境未就绪 错误已由 Errors 落盘
             return;
         }
-        // toastList is created in buildBody; plugin/startup calls may arrive earlier.
+        // toastList created in buildBody; plugin/startup calls can arrive earlier
         if (toastList == null) {
             data.log(title + (message.isEmpty() ? "" : "：" + message));
             return;
@@ -2851,7 +2921,6 @@ public final class MainWindow {
                 icon = "circle-help";
             }
         }
-        // Light theme: solid white card, no gradient.
         card.setBackground(Ui.fill(Color.web("#ffffff", 0.97), 8));
         card.setBorder(new Border(new BorderStroke(Theme.gray6,
                 BorderStrokeStyle.SOLID, new CornerRadii(8, 8, 0, 0, false),
@@ -2908,7 +2977,7 @@ public final class MainWindow {
             at.pauseProgress();
         });
         stack.addEventHandler(MouseEvent.MOUSE_EXITED, e -> {
-            // Child transitions also bubble MOUSE_EXITED; only a real exit from the whole toast counts.
+            // child transitions also bubble MOUSE_EXITED; only whole-toast exit counts
             if (e.getTarget() != stack) return;
             at.hovering = false;
             at.resumeProgress();
@@ -2975,7 +3044,7 @@ public final class MainWindow {
         }
     }
 
-    // Resume on pointer movement, clicks elsewhere, and focus loss; MOUSE_EXITED alone is unreliable.
+    // resume on pointer move, clicks elsewhere, focus loss; MOUSE_EXITED alone is unreliable
     private void installToastHoverGuard(Scene scene) {
         scene.addEventFilter(MouseEvent.MOUSE_MOVED, e -> syncToastHover(e.getSceneX(), e.getSceneY()));
         scene.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> syncToastHover(e.getSceneX(), e.getSceneY()));
@@ -3022,7 +3091,7 @@ public final class MainWindow {
             if (at == null || at.dismissed) continue;
             if (at.dragging) continue;
             if (at.pausedRemaining >= 0) {
-                // A paused toast must not survive focus loss or a missed hover transition.
+                // paused toast must not survive focus loss or missed hover transition
                 if (!stage.isFocused() || !at.hovering) at.resumeProgress();
                 continue;
             }
@@ -3343,7 +3412,7 @@ public final class MainWindow {
 
     private void showGlobalSearch() {
         if (searchLayer == null) return;
-        // A running close fade would fire setOnFinished later and wipe the new content.
+        // close fade would fire setOnFinished later and wipe new content
         if (searchCloseFade != null) {
             searchCloseFade.stop();
             searchCloseFade = null;
@@ -3458,7 +3527,7 @@ public final class MainWindow {
         Consumer<String> filter = q -> {
             results.getChildren().clear();
             visibleActions.clear();
-            // Locale.ROOT so that tr/az (I -> dotless i) keeps query and entry case folding symmetrical.
+            // Locale.ROOT keeps tr/az case folding symmetrical
             String query = q == null ? "" : q.trim().toLowerCase(java.util.Locale.ROOT);
             int count = 0;
             for (Object[] entry : entries) {
@@ -3602,7 +3671,7 @@ public final class MainWindow {
         javafx.scene.image.WritableImage snap = snapshotRoot();
         javafx.scene.image.ImageView snapCover = snapshotCover(snap);
         if (snapCover != null) {
-            // Cover the old UI so clearing the rebuild never exposes an empty frame.
+            // cover old UI so rebuild never exposes an empty frame
             root.getChildren().add(snapCover);
         }
         String keep = currentKey;
@@ -3629,7 +3698,7 @@ public final class MainWindow {
         }
         // 播放器不重建 只摘画面再挂回
         detachVideoView();
-        // Keep the old UI snapshot and remove everything else.
+        // keep old UI snapshot while removing everything else
         root.getChildren().removeIf(n -> n != snapCover);
         // 按悬浮按钮数量重算边距
         extraShown = -1;
@@ -3663,16 +3732,12 @@ public final class MainWindow {
         }
     }
 
-    /// Creates an unmanaged cover for the pre-rebuild snapshot.
-    ///
-    /// The snapshot already includes root padding; offsetting it would shift the old UI.
     private javafx.scene.image.ImageView snapshotCover(javafx.scene.image.WritableImage snap) {
         if (snap == null) return null;
         javafx.scene.image.ImageView cover = new javafx.scene.image.ImageView(snap);
         cover.setMouseTransparent(true);
         cover.setManaged(false);
         cover.resize(snap.getWidth(), snap.getHeight());
-        // The snapshot already includes root padding; any offset would shift the old UI.
         cover.setTranslateX(0);
         cover.setTranslateY(0);
         return cover;
@@ -3680,7 +3745,7 @@ public final class MainWindow {
 
     private void commitSnapshot(javafx.scene.image.ImageView cover) {
         if (cover == null) return;
-        // Lay out the new UI before removing the cover; no fade, so the window never appears to move.
+        // lay out new UI before dropping cover; no fade
         root.applyCss();
         root.layout();
         root.getChildren().remove(cover);
@@ -4116,7 +4181,7 @@ public final class MainWindow {
                 data.launchLog("游戏进程已启动：" + ins.name);
                 launchStepText("启动游戏", 0.94);
                 if (stale(token)) return;
-                // Keep the panel visible until the game window is ready; cancel stops the process.
+                // keep panel visible until game window ready; cancel stops process
                 if (!GameLauncher.waitForWindow(process, () -> launchWindowSignal, () -> stale(token))) {
                     if (stale(token)) return;
                     if (!process.isAlive()) {
@@ -4234,7 +4299,7 @@ public final class MainWindow {
         if (process == null && launchWindowReady) process = gameProcess;
         pendingLaunchProcess = null;
         if (process != null && process.isAlive()) {
-            // Cancel must stop the spawned game, not just close the panel.
+            // cancel must stop spawned game, not just close panel
             gameStopRequested = true;
             terminateLaunchProcess(process);
         }
@@ -4258,7 +4323,7 @@ public final class MainWindow {
 
     private void onGameLogLine(String line, int token) {
         if (stale(token) || launchWindowSignal || line == null) return;
-        // These lines are emitted after the client window exists.
+        // lines emitted after client window exists
         if (line.contains("Sound engine started")
                 || line.contains("OpenAL initialized")
                 || (line.contains("Created:") && line.contains("minecraft:textures/atlas"))) {
@@ -4268,7 +4333,7 @@ public final class MainWindow {
 
     private void terminateLaunchProcess(Process process) {
         if (process == null) return;
-        // Send the termination signal synchronously so closing the launcher cannot race it.
+        // send termination synchronously; launcher close must not race it
         try {
             process.descendants().forEach(handle -> {
                 if (handle.isAlive()) handle.destroyForcibly();

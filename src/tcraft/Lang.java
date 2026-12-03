@@ -19,7 +19,7 @@ public final class Lang {
     }
 
     public static void reload() {
-        Map<String, String[]> fresh = new HashMap<>();
+        Map<String, String[]> fresh = new HashMap<>(4096);
         try {
             String text = loadTableText();
             if (!text.isEmpty()) {

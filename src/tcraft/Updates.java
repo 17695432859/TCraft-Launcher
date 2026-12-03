@@ -82,8 +82,9 @@ public final class Updates {
         if (!custom.isEmpty()) out.add(custom);
         return out;
     }
+    // Render at most two release bodies; the third indicates older logs exist
     private static final String LIST_URL =
-            "https://api.github.com/repos/Damianjiang/TCraft-Launcher/releases?per_page=30";
+            "https://api.github.com/repos/Damianjiang/TCraft-Launcher/releases?per_page=3";
 
     private static volatile boolean checking;
 
@@ -109,14 +110,28 @@ public final class Updates {
         if (notice == null) notice = UpgradeState.detectFromLog();
         if (notice != null) {
             showUpgradeNotice(win, notice);
-            // 先展示升级结果 更新检查留给下次启动 避免弹窗叠加
+            // 先展示升级结果 更新检查留给下载页 避免弹窗叠加
             return;
         }
+    }
+
+    private static volatile long lastDownloadCheck;
+    private static final long DOWNLOAD_CHECK_INTERVAL = 5 * 60 * 1000L;
+
+    public static void checkOnDownloadPage(MainWindow win) {
+        if (win == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastDownloadCheck < DOWNLOAD_CHECK_INTERVAL) return;
         if (!Data.get().getBool("CheckUpdateOnStartup", true)) return;
         if (!Data.get().getBool("ToolUpdateRelease", true)
                 && !Data.get().getBool("ToolUpdateSnapshot", false)) return;
-        PauseTransition delay = new PauseTransition(Duration.seconds(3));
-        delay.setOnFinished(e -> check(win, false));
+        lastDownloadCheck = now;
+        PauseTransition delay = new PauseTransition(Duration.seconds(2));
+        delay.setOnFinished(e -> {
+            if (!windowAlive(win) || win.hasOpenModal()) return;
+            if (!"download".equals(win.currentKey)) return;
+            check(win, false);
+        });
         delay.play();
     }
 
@@ -252,7 +267,7 @@ public final class Updates {
                 }),
                 Ui.button("确定", Ui.BTN_HIGHLIGHT, win::closeModal));
         card.getChildren().addAll(body, actions);
-        win.showModal(card, true);
+        win.showModal(card, false);
     }
 
     private static String reason(Exception e) {
@@ -295,7 +310,7 @@ public final class Updates {
             }
             between.sort((a, b) -> compare(b.tag, a.tag));
             if (between.size() <= 1) return latest;
-            int limit = Math.min(between.size(), 10);
+            int limit = Math.min(between.size(), 2);
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < limit; i++) {
                 Release r = between.get(i);
@@ -304,7 +319,10 @@ public final class Updates {
                 String body = r.changelog == null ? "" : r.changelog.trim();
                 sb.append(body.isEmpty() ? "该版本未填写更新日志。" : body);
             }
-            if (between.size() > limit) sb.append(Lang.t("\n\n…更早版本请到 Releases 查看"));
+            if (between.size() > limit) {
+                sb.append(Lang.t("\n\n…仅显示最近 2 个版本，更多更新日志请到 GitHub Releases 查看："))
+                        .append(RELEASES_URL);
+            }
             String text = sb.toString();
             if (text.length() > 20000) text = text.substring(0, 20000) + Lang.t("\n\n…内容过长已截断");
             return new Release(latest.tag, text, between.size(), latest.sha256, latest.source);
@@ -358,7 +376,7 @@ public final class Updates {
                 String message = compared == 0
                         ? Lang.tf("当前版本 v%s，GitHub 最新版本 v%s。", clean(current), clean(latest))
                         : Lang.tf("当前版本 v%s 比 GitHub 上的 v%s 更新。", clean(current), clean(latest));
-                Dialogs.message(win, "已是最新版本", message);
+                Dialogs.messageForced(win, "已是最新版本", message);
             }
             return;
         }
@@ -380,8 +398,10 @@ public final class Updates {
         Label title = Ui.bold(Lang.tf("已从 v%s 升级到 v%s", clean(notice.from), clean(notice.to)),
                 15, Theme.accentDark);
         title.setWrapText(true);
-        Label sub = Ui.label(notice.versions > 1
-                ? Lang.tf("本次跨越 %d 个版本，以下是这段时间的全部更新内容。", notice.versions)
+        Label sub = Ui.label(notice.versions > 2
+                ? Lang.tf("本次跨越 %d 个版本，下面只显示最近 2 个，更多请到 GitHub Releases 查看。", notice.versions)
+                : notice.versions > 1
+                ? Lang.tf("本次跨越 %d 个版本，以下是这段时间的更新内容。", notice.versions)
                 : Lang.t("本次更新内容如下。"), 12.5, Theme.gray2);
         sub.setWrapText(true);
         Label logTitle = Ui.semi(Lang.t("本次更新日志"), 12.5, Theme.text);
@@ -406,7 +426,7 @@ public final class Updates {
 
         body.getChildren().addAll(title, sub, logTitle, logScroll);
         card.getChildren().addAll(body, actions);
-        win.showModal(card, true);
+        win.showModal(card, false);
     }
 
     private static void showUpdate(MainWindow win, Release release) {
@@ -423,7 +443,9 @@ public final class Updates {
         body.setPadding(new Insets(14, 7, 0, 7));
         Label latest = Ui.bold(Lang.tf("最新版本：v%s", clean(release.tag)), 14, Theme.accentDark);
         Label now = Ui.label(Lang.tf("当前版本：v%s", clean(Build.VERSION)), 13, Theme.text);
-        Label logTitle = Ui.semi(release.versions > 1
+        Label logTitle = Ui.semi(release.versions > 2
+                ? Lang.t("更新日志（仅显示最近 2 个版本）")
+                : release.versions > 1
                 ? Lang.tf("更新日志（含 %d 个版本）", release.versions)
                 : Lang.t("更新日志"), 12.5, Theme.text);
         VBox logContent = new VBox(Md.render(release.changelog));
@@ -475,7 +497,7 @@ public final class Updates {
 
         body.getChildren().addAll(latest, now, logTitle, logScroll);
         card.getChildren().addAll(body, actions);
-        win.showModal(card, true);
+        win.showModal(card, false);
     }
 
     private static volatile boolean updating;
@@ -584,7 +606,7 @@ public final class Updates {
                 // 窗口关闭时在 worker 安装
                 if (!windowAlive(win)) {
                     Data.get().save();
-                    // Spawn the installer first so a spawn failure keeps the instance lock.
+                    // Spawn the installer first so a spawn failure keeps the instance lock
                     SelfUpdate.spawn(SelfUpdate.buildCommand(file,
                             "--apply-to", target.toAbsolutePath().toString()));
                     Boot.releaseInstanceLock();
@@ -610,7 +632,7 @@ public final class Updates {
                         }
                         try {
                             SelfUpdate.spawn(installCmd);
-                            // Release only after the installer started; otherwise keep running locked.
+                            // Release only after the installer started; otherwise keep running locked
                             Boot.releaseInstanceLock();
                             Data.get().log("已下载 v" + ver + "，正在安装更新并重启");
                             // 留 teardown 时间再退出

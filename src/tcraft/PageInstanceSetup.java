@@ -1615,7 +1615,7 @@ public class PageInstanceSetup implements Page {
         return item;
     }
 
-    // Reserve the slot and load the icon off the FX thread; large mods must not stall the list.
+    // Reserve the slot and load the icon off the FX thread; large mods must not stall the list
     private Node modIcon(Path mod, boolean disabled) {
         Node fallback = Theme.icon(disabled ? "link-2-off" : "puzzle", 16,
                 disabled ? Theme.gray4 : Theme.accent);
@@ -1964,7 +1964,6 @@ public class PageInstanceSetup implements Page {
         }
     }
 
-    // 包内图片优先 找不到用通用图标
     private Node packIcon(Path pack, boolean disabled, boolean isFolder, String folder) {
         String glyph = disabled ? "link-2-off"
                 : "shaderpacks".equals(folder) ? "sun"
@@ -3268,7 +3267,6 @@ public class PageInstanceSetup implements Page {
         });
     }
 
-    // 固定 8 线程
     private static final java.util.concurrent.ExecutorService PING_POOL =
             java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
                 Thread t = new Thread(r, "TCL-Ping");
@@ -3955,7 +3953,7 @@ public class PageInstanceSetup implements Page {
         deleteTreeChecked(dir);
     }
 
-    // Another instance in the same game folder still uses this version; keep its files.
+    // Another instance in the same game folder still uses this version; keep its files
     private boolean versionDirShared(Data.Instance ins, Path dir) {
         if (dir == null || ins.version == null) return false;
         Path base = Isolation.base(ins).toAbsolutePath().normalize();
@@ -4175,7 +4173,6 @@ public class PageInstanceSetup implements Page {
         String lower = relativePath.toLowerCase(java.util.Locale.ROOT);
         for (String rule : rules) {
             String r = rule.trim().toLowerCase(java.util.Locale.ROOT);
-            // # 是注释行
             if (r.isEmpty() || r.startsWith("#")) continue;
             boolean revert = r.startsWith("!");
             if (revert) r = r.substring(1);

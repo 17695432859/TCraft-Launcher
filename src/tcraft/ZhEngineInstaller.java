@@ -28,8 +28,6 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/// On-demand download, verification, and update for the Chinese search index.
-/// Data lives in `.tcl/engine`, outside the installer.
 public final class ZhEngineInstaller {
 
     private ZhEngineInstaller() {
@@ -47,6 +45,9 @@ public final class ZhEngineInstaller {
     private static final long MAX_ENGINE_BYTES = 4L * 1024 * 1024;
     private static volatile boolean busy;
     private static volatile boolean sessionPrompted;
+    private static volatile long lastAutoCheck;
+    private static volatile int lastAutoNotifiedVersion;
+    private static final long AUTO_CHECK_INTERVAL = 10 * 60 * 1000L;
 
     public static final class Manifest {
         public final int version;
@@ -173,10 +174,23 @@ public final class ZhEngineInstaller {
     }
 
     public static void check(MainWindow win, boolean manual) {
-        check(win, manual, null);
+        check(win, manual, null, false);
     }
 
     public static void check(MainWindow win, boolean manual, Runnable onInstalled) {
+        check(win, manual, onInstalled, false);
+    }
+
+    public static void checkSilently(MainWindow win) {
+        if (win == null || !ZhEngine.chineseUi() || !ZhEngine.installed() || busy) return;
+        if (win.hasOpenModal()) return;
+        long now = System.currentTimeMillis();
+        if (now - lastAutoCheck < AUTO_CHECK_INTERVAL) return;
+        lastAutoCheck = now;
+        check(win, false, null, true);
+    }
+
+    private static void check(MainWindow win, boolean manual, Runnable onInstalled, boolean silent) {
         if (busy) {
             if (manual) win.toast(Lang.t("正在下载引擎"), "", 0);
             return;
@@ -197,6 +211,8 @@ public final class ZhEngineInstaller {
                     if (manual) {
                         win.toast(Lang.t("无法获取引擎信息"),
                                 err == null ? Lang.t("网络错误") : err, 2);
+                    } else if (silent) {
+                        Data.get().log("自动检查中文引擎失败：" + (err == null ? "network" : err));
                     } else {
                         showCard(win, null, err, false, onInstalled);
                     }
@@ -204,6 +220,11 @@ public final class ZhEngineInstaller {
                 }
                 int local = ZhEngine.version();
                 if (!ZhEngine.installed() || found.version > local) {
+                    if (!manual) {
+                        if (win.hasOpenModal()) return;
+                        if (found.version <= lastAutoNotifiedVersion) return;
+                        lastAutoNotifiedVersion = found.version;
+                    }
                     showCard(win, found, null, true, onInstalled);
                 } else if (manual) {
                     win.toast(Lang.t("中文引擎已是最新版本"),
@@ -244,7 +265,7 @@ public final class ZhEngineInstaller {
         actions.getChildren().add(cancel);
 
         card.getChildren().addAll(title, line, body, bar, actions);
-        win.showModal(card, true);
+        win.showModal(card, false);
         win.setModalCloseHook(() -> cancelled.set(true));
     }
 
@@ -312,7 +333,7 @@ public final class ZhEngineInstaller {
         actions.getChildren().addAll(primary, cancel);
 
         card.getChildren().addAll(t, line, body, bar, status, actions);
-        win.showModal(card, true);
+        win.showModal(card, false);
 
         if (error == null) {
             AtomicBoolean cancelled = new AtomicBoolean();

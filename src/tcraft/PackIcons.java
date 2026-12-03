@@ -23,7 +23,7 @@ final class PackIcons {
 
     private static final long MAX_BYTES = 8L * 1024 * 1024;
     private static final int MAX_ENTRIES = 20000;
-    private static final int MAX_CACHE = 512;
+    private static final int MAX_CACHE = 64;
 
     // 已知图标位置 前面的优先
     private static final String[] NAMES = {
@@ -46,6 +46,10 @@ final class PackIcons {
     private static final Map<String, Cached> CACHE = new ConcurrentHashMap<>();
 
     private PackIcons() {
+    }
+
+    static void clearCache() {
+        CACHE.clear();
     }
 
     static Image load(Path pack) {

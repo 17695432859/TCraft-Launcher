@@ -132,7 +132,7 @@ public final class Yggdrasil {
 
     public static void ensureFresh(Data.Account account) throws IOException, AuthException {
         if (account == null || account.server == null || account.server.isEmpty()) return;
-        // Serialize per account: refreshing rotates accessToken/clientToken.
+        // Serialize per account: refreshing rotates accessToken/clientToken
         synchronized (account) {
             Server server = new Server(account.server.endsWith("/") ? account.server : account.server + "/", "");
             String client = account.clientToken == null ? "" : account.clientToken;

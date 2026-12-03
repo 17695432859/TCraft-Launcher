@@ -335,7 +335,7 @@ public final class MsAuth {
     }
 
     public static String refreshSkin(Data.Account account) throws Exception {
-        // Same lock as launch: avoid two concurrent refresh-token rotations.
+        // Same lock as launch: avoid two concurrent refresh-token rotations
         synchronized (account) {
             String token = account.accessToken == null ? "" : account.accessToken;
             if (token.isEmpty() || account.expiresAt <= System.currentTimeMillis()) {

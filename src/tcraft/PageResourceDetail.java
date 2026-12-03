@@ -941,7 +941,6 @@ public class PageResourceDetail implements Page {
                     task.subs.get(1).state = Tasks.State.DONE;
                 }
                 if (worldZip && worldSub != null) {
-                    // 解压后删包
                     worldSub.state = Tasks.State.RUNNING;
                     task.stage = "解压世界存档";
                     unzipTo(target, target.getParent());

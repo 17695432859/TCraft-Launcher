@@ -10,8 +10,7 @@ import java.util.Map;
 public final class CurseForge {
 
     private static final String API = "https://api.curseforge.com/v1";
-    // Keyless requests use the public mirror because CurseForge rejects anonymous
-    // calls. A configured key always takes priority and talks to the official API.
+    // keyless requests use public mirror; configured key uses official API
     private static final String PUBLIC_API = Mirrors.PRESET + "/curseforge/v1";
     public static final int CLASS_MOD = 6;
     public static final int CLASS_WORLD = 17;
@@ -27,10 +26,6 @@ public final class CurseForge {
         return Data.get().get("SystemCurseKey", "").trim();
     }
 
-    /// Returns the CurseForge API root for the current configuration.
-    ///
-    /// Official requests need a user-provided key; without one the public
-    /// mirror is used so browsing and installs keep working out of the box.
     private static String base() {
         return apiKey().isEmpty() ? PUBLIC_API : API;
     }
@@ -46,7 +41,7 @@ public final class CurseForge {
         public long downloads;
     }
 
-    private static final int CACHE_LIMIT = 200;
+    private static final int CACHE_LIMIT = 64;
 
     private static final Map<Long, List<Object>> FILES_CACHE = java.util.Collections.synchronizedMap(
             new java.util.LinkedHashMap<>(64, 0.75f, true) {
@@ -67,7 +62,7 @@ public final class CurseForge {
             new java.util.LinkedHashMap<>(32, 0.75f, true) {
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<String, Object[]> eldest) {
-                    return size() > 32;
+                    return size() > 24;
                 }
             });
 
@@ -180,12 +175,6 @@ public final class CurseForge {
         return filesByIds(ids, Map.of());
     }
 
-    /// Resolves file metadata by id. The official batch endpoint needs a key,
-    /// while the public mirror only exposes files per project.
-    ///
-    /// @param ids file ids from a CurseForge manifest
-    /// @param projectIds file id to project id mapping, required for keyless mode
-    /// @return matching file objects; unknown ids are omitted
     public static List<Object> filesByIds(List<Long> ids, Map<Long, Long> projectIds) throws IOException {
         String key = apiKey();
         if (!key.isEmpty()) {
@@ -200,8 +189,7 @@ public final class CurseForge {
                 return Json.arr(root.get("data"));
             } catch (IOException e) {
                 if (projectIds.isEmpty()) throw e;
-                // An official outage should not block an install that can be
-                // completed through the public mirror.
+                // official outage must not block install using public mirror
             }
         }
         return filesByProject(ids, projectIds);
@@ -243,8 +231,7 @@ public final class CurseForge {
 
     private static String get(String url, String key) throws IOException {
         IOException last = null;
-        // The public mirror occasionally returns a transient 500 for the first
-        // request after a cold start; a short retry avoids a false "offline".
+        // public mirror sometimes returns 500 on first cold request; retry briefly
         for (int attempt = 0; attempt < 3; attempt++) {
             for (String candidate : Mirrors.apiCandidates(url)) {
                 try {

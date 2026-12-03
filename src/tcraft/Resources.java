@@ -361,25 +361,25 @@ public final class Resources {
         }
     }
 
-    // 自更新后直接带运行库拉起
-    /// JVM limits for the JavaFX launcher process.
-    ///
-    /// The launcher is a UI application, not a game runtime: a small heap,
-    /// Serial GC and a reduced JIT cache keep its background footprint lower
-    /// without changing the memory arguments passed to Minecraft.
+    // launcher JVM: small heap, Serial GC, reduced JIT; game args unaffected
     private static final String[] LAUNCHER_JVM_OPTIONS = {
             "-Xms8m",
-            "-Xmx128m",
-            "-XX:MaxMetaspaceSize=128m",
-            "-XX:ReservedCodeCacheSize=32m",
+            "-Xmx28m",
+            "-XX:MaxMetaspaceSize=40m",
+            "-XX:ReservedCodeCacheSize=10m",
+            "-XX:MaxDirectMemorySize=12m",
             "-XX:+UseSerialGC",
             "-XX:TieredStopAtLevel=1",
             "-XX:CICompilerCount=2",
-            "-XX:-UsePerfData"
+            "-XX:ActiveProcessorCount=2",
+            "-XX:MaxHeapFreeRatio=10",
+            "-XX:MinHeapFreeRatio=5",
+            "-XX:-UsePerfData",
+            "-Dtcl.jvmTuned=true"
     };
 
     private static final String[] LOW_MEMORY_JVM_OPTIONS = {
-            "-XX:MaxHeapFreeRatio=25",
+            "-XX:MaxHeapFreeRatio=15",
             "-XX:MinHeapFreeRatio=5"
     };
 
@@ -395,6 +395,9 @@ public final class Resources {
 
     private static void addLauncherJvmOptions(List<String> cmd) {
         cmd.addAll(java.util.Arrays.asList(LAUNCHER_JVM_OPTIONS));
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        // Non-Windows JavaFX callbacks need more stack than the Windows shell
+        cmd.add(os.contains("windows") ? "-Xss384k" : "-Xss512k");
         if (lowMemory()) cmd.addAll(java.util.Arrays.asList(LOW_MEMORY_JVM_OPTIONS));
         if (Boolean.getBoolean("tcl.disableHardwareAcceleration")) {
             cmd.addAll(java.util.Arrays.asList(SOFTWARE_RENDER_JVM_OPTIONS));
@@ -873,9 +876,8 @@ public final class Resources {
                 break;
             }
         }
-        // Do not let the bootstrap JVM linger after the JavaFX process owns the
-        // window. System.exit can wait forever on shutdown hooks; halt after an
-        // explicit log flush so a second 100 MB+ process is never left behind.
+        // don't leave bootstrap JVM after JavaFX owns window
+        // System.exit can hang on hooks; flush log then halt
         try {
             Log.flushNow();
         } catch (Throwable ignored) {

@@ -28,8 +28,7 @@ public final class SelfUpdate {
                     + "|-linux\\.sh|-mac\\.command|\\.command)$",
             Pattern.CASE_INSENSITIVE);
 
-    // Path that actually received the new build (rename may move it); Boot uses
-    // it to relaunch the right file when starting the new process fails.
+    // actual file that received new build; Boot relaunches it if spawn fails
     static volatile Path installed;
 
     private SelfUpdate() {
@@ -150,9 +149,7 @@ public final class SelfUpdate {
         return 0;
     }
 
-    // 复制更新 jar 并按目标文件名后缀追加内置外壳
-    /// Write next to the target first, then swap it in, so an interrupted
-    /// copy can never leave a truncated launcher on disk.
+    // temp copy + swap; interrupted copy must not leave a truncated launcher
     static void copyWithHeader(Path from, Path to) throws IOException {
         Path tmp = to.resolveSibling(to.getFileName() + ".tcl-new");
         try {
@@ -194,8 +191,7 @@ public final class SelfUpdate {
         }
     }
 
-    /// Windows keeps a running image locked until its process is gone; retry
-    /// the swap while the old launcher finishes shutting down.
+    // windows locks the running image; retry until the old process exits
     private static void replaceWithRetry(Path from, Path to) throws IOException {
         IOException last = null;
         for (int attempt = 0; attempt < 40; attempt++) {

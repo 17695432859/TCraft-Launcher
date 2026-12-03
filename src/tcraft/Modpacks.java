@@ -259,7 +259,6 @@ public final class Modpacks {
                 info.mcVersion = jar.isEmpty() ? Json.str(json, "id", "").trim() : jar;
             }
             if (!info.loader.isEmpty()) return;
-            // 先查 libraries
             for (Object o : Json.arr(json.get("libraries"))) {
                 String name = Json.str(Json.obj(o), "name", "");
                 int at = name.indexOf('@');
@@ -530,7 +529,7 @@ public final class Modpacks {
             } else if (manifest != null) {
                 downloadCurseForgeContent(win, readJson(zip, manifest), versionFolder, task);
             }
-            // Overrides are applied after index downloads so pack overrides take precedence.
+            // Overrides are applied after index downloads so pack overrides take precedence
             task.stage = "解压整合包文件";
             task.progress = Math.max(task.progress, 0.78);
             extractContent(zip, versionFolder, info, contentDirs, task);
@@ -606,7 +605,7 @@ public final class Modpacks {
             Path currentDir = Paths.get(data.gameDir).toAbsolutePath().normalize();
             for (Data.Instance ins : data.instances) {
                 if (!instanceName.equals(ins.name)) continue;
-                // Only replace the same-named instance that lives in this game folder.
+                // Only replace the same-named instance that lives in this game folder
                 String folder = ins.folder == null || ins.folder.isEmpty() ? data.gameDir : ins.folder;
                 if (Paths.get(folder).toAbsolutePath().normalize().equals(currentDir)) {
                     data.instances.remove(ins);

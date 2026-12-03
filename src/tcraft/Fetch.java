@@ -41,8 +41,7 @@ public final class Fetch {
         java.util.List<String> candidates = urls == null ? java.util.List.of()
                 : urls.stream().filter(u -> u != null && !u.isEmpty()).distinct().toList();
         if (candidates.isEmpty()) throw new IOException(Lang.t("没有可用的下载地址：") + target.getFileName());
-        // A single stream still represents one active file and one active connection; without
-        // this the task page has no counter to sample and reports 0 B/s for the whole transfer.
+        // single stream still means one active file/connection; task page needs a counter
         if (report && task != null) {
             if (task.remainingFiles <= 0) task.remainingFiles = 1;
             if (task.threads <= 0) task.threads = 1;
@@ -160,10 +159,7 @@ public final class Fetch {
     private static final long SEGMENT_MIN_BYTES = 8L * 1024 * 1024;
     private static final int SEGMENT_MAX = 1;
 
-    /// Downloads a large fresh file through several HTTP range requests.
-    ///
-    /// Returns `false` when the source ignores ranges, the file is small, or serial download
-    /// mode is active, so the caller can keep the normal single-stream path.
+    // false when ranges are unsupported, file is too small, or serial mode is active
     private static boolean transferSegments(Tasks.Task task, String url, Path part,
                                             double from, double to) throws IOException {
         long total;
@@ -447,10 +443,7 @@ public final class Fetch {
         }
     }
 
-    /// Selects the digest algorithm from the expected checksum length.
-    ///
-    /// Callers in the launcher pass SHA-1 hashes; authlib-injector metadata now
-    /// publishes a 64-character SHA-256 hash instead.
+    // launcher callers pass SHA-1; newer authlib metadata uses SHA-256
     private static MessageDigest digestFor(String expected) {
         String algorithm = expected != null && expected.length() == 64 ? "SHA-256" : "SHA-1";
         try {

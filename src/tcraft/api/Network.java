@@ -517,7 +517,6 @@ public final class Network {
             return new Packet(packet.getAddress().getHostAddress(), packet.getPort(), text);
         }
 
-        /// Returns the local port currently bound to this socket.
         public int localPort() {
             return socket.getLocalPort();
         }

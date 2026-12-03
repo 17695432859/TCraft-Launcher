@@ -224,7 +224,6 @@ public final class Data {
         }
     }
 
-    /// Game entries that belong in .minecraft, not beside the launcher executable.
     private static final String[] LEGACY_GAME_ENTRIES = {
             "versions", "libraries", "assets", "mods", "resourcepacks", "shaderpacks",
             "config", "saves", "screenshots", "logs", "crash-reports", "backups",
@@ -413,7 +412,6 @@ public final class Data {
         }
     }
 
-    // 旧配置迁移判断
     private static boolean isStockMinecraft(String path) {
         try {
             Path p = Paths.get(path).toAbsolutePath().normalize();
@@ -432,8 +430,6 @@ public final class Data {
         }
     }
 
-    /// Returns the platform's normal Minecraft directory, used only when the launcher
-    /// folder is not writable.
     private static Path legacyGameDir() {
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
         if (os.contains("mac") || os.contains("darwin")) {
@@ -448,9 +444,6 @@ public final class Data {
         return Paths.get(System.getProperty("user.home"), ".minecraft");
     }
 
-    /// Returns the portable game directory under the launcher root:
-    /// `.minecraft` beside the launcher, so versions, libraries and assets are
-    /// kept separate from the launcher files.
     private static Path portableGameDir() {
         try {
             Path app = Resources.appDir();
@@ -466,21 +459,17 @@ public final class Data {
         }
     }
 
-    /// Returns the default game directory without touching the file system.
     private static String defaultGameDir() {
         Path portable = portableGameDir();
         return (portable == null ? legacyGameDir() : portable).toString();
     }
 
     private String detectGameDir() {
-        // Default to the portable .minecraft layout. Only fall back to the platform
-        // directory when the launcher folder is read-only.
+        // default to portable .minecraft; fall back to platform dir
+        // when the launcher folder is read-only
         return defaultGameDir();
     }
 
-    /// Moves a legacy portable data set into .minecraft without overwriting anything.
-    /// The old layout is kept untouched when the target already contains data or when
-    /// any move fails; moved entries are rolled back before returning.
     private void migrateLegacyGameDir() {
         if (gameDir == null || gameDir.isBlank()) return;
         Path app;
@@ -554,8 +543,6 @@ public final class Data {
         }
     }
 
-    /// Switches the active game directory and rewrites every path that pointed at
-    /// the launcher folder, then persists the new setting immediately.
     private void switchGameDir(Path target) {
         String old = gameDir;
         String next = target.toAbsolutePath().normalize().toString();
@@ -1311,8 +1298,7 @@ public final class Data {
     }
 
     public void load() {
-        // Snapshot first: if parsing aborts, keep the previous state instead of
-        // leaving props half-filled for the next save() to persist.
+        // snapshot first; keep previous state if parsing aborts
         Properties previous = new Properties();
         previous.putAll(props);
         try {
@@ -1335,9 +1321,10 @@ public final class Data {
                 props.setProperty("SystemDownloadSource", "2");
                 props.setProperty("SystemVersionSource", "0");
                 props.setProperty("SystemDownloadMode", "0");
-                // 默认自动测速 更新源测速 资源镜像同时准备官方与内置
+                // defaults: update source speed-tests; resource mirror built-in
                 props.setProperty("SystemUpdateMirrorMode", "1");
-                props.setProperty("SystemMirrorMode", "3");
+                props.setProperty("SystemMirrorMode", "1");
+                props.setProperty("AutoCheckZhEngine", "true");
                 return;
             }
             if (Files.size(configPath) > 16L * 1024 * 1024) {
@@ -1346,22 +1333,29 @@ public final class Data {
             try (InputStream in = Files.newInputStream(configPath)) {
                 props.load(in);
             }
-            // 老配置补齐默认 更新源和资源镜像都默认自动测速
+            // fill mirror keys missing in older configs
             if (!props.containsKey("SystemUpdateMirrorMode")) {
                 props.setProperty("SystemUpdateMirrorMode", "1");
             }
             if (!props.containsKey("SystemMirrorMode")) {
-                props.setProperty("SystemMirrorMode", "3");
+                props.setProperty("SystemMirrorMode", "1");
             }
-            // 老版本默认官方源 升级后切一次自动测速 之后仍可手动改
+            // old official default -> mirror-first, once
             if (!getBool("SystemAutoSpeedMigrated", false)) {
                 if ("0".equals(props.getProperty("SystemMirrorMode", "0"))) {
-                    props.setProperty("SystemMirrorMode", "3");
+                    props.setProperty("SystemMirrorMode", "1");
                 }
                 if ("0".equals(props.getProperty("SystemUpdateMirrorMode", "0"))) {
                     props.setProperty("SystemUpdateMirrorMode", "1");
                 }
                 props.setProperty("SystemAutoSpeedMigrated", "true");
+            }
+            // old auto-speed-test default -> mirror-first; other modes untouched
+            if (!getBool("MirrorDefaultMigrated", false)) {
+                if ("3".equals(props.getProperty("SystemMirrorMode", "0"))) {
+                    props.setProperty("SystemMirrorMode", "1");
+                }
+                props.setProperty("MirrorDefaultMigrated", "true");
             }
             if (!getBool("LaunchVisibilityMigrated", false)) {
                 int old = getInt("LaunchVisibility", -1);
@@ -1474,7 +1468,7 @@ public final class Data {
         }
     }
 
-    // invalid path text in the config must not abort the whole load
+    // invalid path text must not abort config load
     private static boolean stockVersionsExist(String folderPath) {
         try {
             return Files.isDirectory(Paths.get(folderPath, "versions"));

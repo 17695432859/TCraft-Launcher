@@ -1018,7 +1018,7 @@ public final class Plugins {
                 }
             }
             // swap via backup so a failed move cannot destroy the installed version
-            // Windows keeps the plugin JAR open through the class loader, so unload before renaming.
+            // Windows keeps the plugin JAR open through the class loader, so unload before renaming
             LoadedPlugin loaded = find(m.id);
             if (loaded != null && loaded.loader != null) unload(loaded);
             Path backup = target.resolveSibling("." + m.id + ".backup");

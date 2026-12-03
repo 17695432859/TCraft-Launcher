@@ -92,9 +92,7 @@ public final class Theme {
     public static volatile Image wallpaper;
     public static Font baseFont;
 
-    // 壁纸就绪后回调刷色
     public static volatile Runnable onWallpaperReady;
-    // 取色变化时回调
     public static volatile Runnable onAccentApplied;
 
     private Theme() {
@@ -204,7 +202,6 @@ public final class Theme {
             }
         } catch (Exception ignored) {
         }
-        loadUserFonts();
         resetWallpaper();
     }
 
@@ -268,9 +265,16 @@ public final class Theme {
         } catch (Throwable t) {
             families = java.util.List.of();
         }
-        if (!custom.isBlank() && (USER_FONTS.contains(custom) || families.contains(custom))) {
-            fontFamily = custom;
-            return fontFamily;
+        if (!custom.isBlank()) {
+            if (families.contains(custom)) {
+                fontFamily = custom;
+                return fontFamily;
+            }
+            ensureUserFonts();
+            if (USER_FONTS.contains(custom)) {
+                fontFamily = custom;
+                return fontFamily;
+            }
         }
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
         String[] candidates;
@@ -299,8 +303,8 @@ public final class Theme {
     public static void resetWallpaper() {
         final int gen = wallpaperGen.incrementAndGet();
         Threads.start("TCL-Wallpaper", () -> {
-            Image img = loadImage("wallpaper.jpg");
-            if (img == null) img = loadImage("TCraft.webp");
+            Image img = loadImage("wallpaper.jpg", 960, 540);
+            if (img == null) img = loadImage("TCraft.webp", 960, 540);
             final Image loaded = img;
             javafx.application.Platform.runLater(() -> {
                 if (wallpaperGen.get() != gen) return;
@@ -339,8 +343,8 @@ public final class Theme {
                     : images.get((int) (Math.random() * images.size()));
             pendingWallpaper = null;
             currentWallpaperFile = pick;
-            Image img = new Image(pick.toUri().toString(), 4096, 4096, true, true, true);
-            if (img.isError()) return false;
+            Image img = loadCustomWallpaperImage(pick);
+            if (img == null || img.isError()) return false;
             final int gen = wallpaperGen.incrementAndGet();
             final Image loaded = img;
             // 监听列表仅 FX 可改
@@ -368,7 +372,7 @@ public final class Theme {
     // 按字节预算的 LRU
     private static final java.util.Map<String, Image> IMAGE_CACHE =
             java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(64, 0.75f, true));
-    private static final long IMAGE_CACHE_BUDGET = 256L * 1024 * 1024;
+    private static final long IMAGE_CACHE_BUDGET = 2L * 1024 * 1024;
     private static long imageCacheBytes;
 
     private static long imageBytes(Image img) {
@@ -383,7 +387,7 @@ public final class Theme {
             imageCacheBytes += imageBytes(img);
             var it = IMAGE_CACHE.entrySet().iterator();
             // 失败图按条数兜底
-            while ((imageCacheBytes > IMAGE_CACHE_BUDGET || IMAGE_CACHE.size() > 512)
+            while ((imageCacheBytes > IMAGE_CACHE_BUDGET || IMAGE_CACHE.size() > 64)
                     && IMAGE_CACHE.size() > 1 && it.hasNext()) {
                 var e = it.next();
                 imageCacheBytes -= imageBytes(e.getValue());
@@ -392,7 +396,18 @@ public final class Theme {
         }
     }
 
+    public static void trimImageCache() {
+        synchronized (IMAGE_CACHE) {
+            IMAGE_CACHE.clear();
+            imageCacheBytes = 0;
+        }
+    }
+
     public static Image loadImage(String name) {
+        return loadImage(name, 0, 0);
+    }
+
+    public static Image loadImage(String name, int maxWidth, int maxHeight) {
         if (name == null || name.isEmpty()) return null;
         try {
             if (name.contains("/") || name.contains("\\")) {
@@ -400,16 +415,19 @@ public final class Theme {
                 String raw = abs.toString();
                 // 拒绝 UNC 网络路径 防止加载图片时泄露系统凭据
                 boolean unc = raw.startsWith("\\\\") || raw.startsWith("//");
-                if (abs.isAbsolute() && !unc && Files.isRegularFile(abs)) return cachedImage(abs);
+                if (abs.isAbsolute() && !unc && Files.isRegularFile(abs)) {
+                    return cachedImage(abs, maxWidth, maxHeight);
+                }
             }
             Path user = userImage(name);
-            if (user != null) return cachedImage(user);
-            String key = "res:" + name.toLowerCase(java.util.Locale.ROOT);
+            if (user != null) return cachedImage(user, maxWidth, maxHeight);
+            String key = "res:" + name.toLowerCase(java.util.Locale.ROOT)
+                    + (maxWidth > 0 ? ":" + maxWidth + "x" + maxHeight : "");
             Image cached = IMAGE_CACHE.get(key);
             if (cached != null) return cached;
             try (java.io.InputStream in = resStream("images/" + name)) {
                 if (in == null) return null;
-                Image img = new Image(in, 0, 0, true, false);
+                Image img = new Image(in, maxWidth, maxHeight, true, false);
                 if (img.isError()) return null;
                 cacheImage(key, img);
                 return img;
@@ -420,17 +438,26 @@ public final class Theme {
     }
 
     private static Image cachedImage(Path p) {
+        return cachedImage(p, 0, 0);
+    }
+
+    private static Image cachedImage(Path p, int maxWidth, int maxHeight) {
         try {
             if (Files.size(p) > 64L * 1024 * 1024) return null;
-            String key = p.toAbsolutePath() + "|" + Files.getLastModifiedTime(p).toMillis() + "|" + Files.size(p);
+            String key = p.toAbsolutePath() + "|" + Files.getLastModifiedTime(p).toMillis() + "|" + Files.size(p)
+                    + (maxWidth > 0 ? "|" + maxWidth + "x" + maxHeight : "");
             Image cached = IMAGE_CACHE.get(key);
             if (cached != null) return cached;
-            Image img = new Image(p.toUri().toString(), 0, 0, true, false);
+            Image img = new Image(p.toUri().toString(), maxWidth, maxHeight, true, false);
             cacheImage(key, img);
             return img;
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static Image loadCustomWallpaperImage(Path p) {
+        return cachedImage(p, 1024, 576);
     }
 
     public static Font font(double size) {
@@ -1052,10 +1079,19 @@ public final class Theme {
         return out;
     }
 
+    private record ShadowKey(double radius, double offsetY, double opacity, int rgb) {
+    }
+
+    private static final java.util.Map<ShadowKey, DropShadow> SHADOWS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     public static DropShadow shadow(double radius, double offsetY, double opacity, Color color) {
-        Color c = new Color(color.getRed(), color.getGreen(), color.getBlue(), opacity);
-        DropShadow ds = new DropShadow(radius, 0, offsetY, c);
-        return ds;
+        ShadowKey key = new ShadowKey(radius, offsetY, opacity,
+                (int) (color.getRed() * 255) << 16
+                        | (int) (color.getGreen() * 255) << 8
+                        | (int) (color.getBlue() * 255));
+        return SHADOWS.computeIfAbsent(key, k -> new DropShadow(k.radius(), 0, k.offsetY(),
+                new Color(color.getRed(), color.getGreen(), color.getBlue(), k.opacity())));
     }
 
     public static Node headImage(Image skin, double size) {
@@ -1063,7 +1099,7 @@ public final class Theme {
         int tex = 8 * scale;
         int s = (int) Math.round(size);
         PixelReader pr = skin.getPixelReader();
-        // 64x32 is the smallest valid skin layout; smaller or unreadable images cannot be cropped.
+        // 64x32 is the smallest valid skin layout; smaller or unreadable images cannot be cropped
         if (pr == null || skin.getWidth() < 64 || skin.getHeight() < 32) {
             javafx.scene.layout.StackPane fallback = new javafx.scene.layout.StackPane(new ImageView(skin));
             fallback.setMinSize(size, size);
@@ -1075,7 +1111,6 @@ public final class Theme {
             fallback.setClip(fallbackClip);
             return fallback;
         }
-        // 预渲染 1:1 位图
         WritableImage out = new WritableImage(s, s);
         javafx.scene.image.PixelWriter pw = out.getPixelWriter();
         for (int py = 0; py < s; py++) {

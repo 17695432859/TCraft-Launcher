@@ -27,18 +27,18 @@ final class SmoothScroll {
     private static final Object KEY = new Object();
     private static final Object WHEEL_KEY = new Object();
 
-    // Cap one wheel event at 56px so a high-resolution wheel cannot skip a screen.
+    // Cap each wheel event at 32 px; high-resolution wheels can otherwise skip a screen
     static final double DEFAULT_WHEEL_SPEED = 1.0;
 
-    private static final double MAX_WHEEL_STEP = 56.0;
+    private static final double MAX_WHEEL_STEP = 32.0;
 
-    private static final double MAX_GESTURE_STEP = 96.0;
+    private static final double MAX_GESTURE_STEP = 64.0;
 
-    private static final double MAX_TARGET_LEAD_RATIO = 0.75;
+    private static final double MAX_TARGET_LEAD_RATIO = 0.40;
 
-    private static final double MIN_TARGET_LEAD = 96.0;
+    private static final double MIN_TARGET_LEAD = 56.0;
 
-    private static final double MAX_VELOCITY = 2200.0;
+    private static final double MAX_VELOCITY = 1500.0;
 
     private static final double OMEGA = 20.0;
 
@@ -60,6 +60,7 @@ final class SmoothScroll {
     private boolean effectsSuspended;
     private List<EffectNode> effectCache;
     private final Map<Parent, ListChangeListener<Node>> effectWatchers = new HashMap<>();
+    private PauseTransition warmDelay;
 
     static void install(ScrollPane pane) {
         install(pane, DEFAULT_WHEEL_SPEED);
@@ -73,16 +74,22 @@ final class SmoothScroll {
         // 先拦截 避免原生再滚
         pane.addEventFilter(ScrollEvent.SCROLL, scroll::onScroll);
         pane.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> scroll.stop());
-        pane.contentProperty().addListener((o, a, b) -> scroll.invalidateEffectCache());
+        pane.contentProperty().addListener((o, a, b) -> {
+            scroll.invalidateEffectCache();
+            scroll.scheduleWarmScan();
+        });
         pane.sceneProperty().addListener((o, a, b) -> {
             if (b == null) {
                 scroll.stop();
                 scroll.resumeEffects();
                 scroll.dropEffectCache();
+            } else {
+                scroll.scheduleWarmScan();
             }
         });
         pane.visibleProperty().addListener((o, a, b) -> {
             if (!b) scroll.stop();
+            else scroll.scheduleWarmScan();
         });
         pane.vvalueProperty().addListener((o, a, b) -> {
             if (!scroll.writing) {
@@ -328,26 +335,25 @@ final class SmoothScroll {
         Node content = pane.getContent();
         if (content == null) return;
         effectsSuspended = true;
-        if (effectCache != null && staleCache()) dropEffectCache();
         if (effectCache == null) scanEffects(content);
         suspendCached();
         restartRestore();
     }
 
-    // 特效变更时重扫
-    private boolean staleCache() {
-        for (EffectNode node : effectCache) {
-            if (holdsNode(node.node)) continue; // 挂起中被置空的 不算失效
-            if (node.node.getEffect() != node.effect) return true;
+    private void scheduleWarmScan() {
+        if (effectsSuspended || effectCache != null) return;
+        if (pane.getScene() == null || !pane.isVisible()) return;
+        if (warmDelay == null) {
+            warmDelay = new PauseTransition(Duration.millis(180));
+            warmDelay.setOnFinished(e -> {
+                if (effectsSuspended || effectCache != null) return;
+                if (pane.getScene() == null || !pane.isVisible()) return;
+                Node content = pane.getContent();
+                if (content != null) scanEffects(content);
+            });
         }
-        return false;
-    }
-
-    private boolean holdsNode(Node node) {
-        for (EffectNode n : suspended) {
-            if (n.node == node) return true;
-        }
-        return false;
+        warmDelay.stop();
+        warmDelay.play();
     }
 
     private void suspendCached() {
@@ -384,7 +390,7 @@ final class SmoothScroll {
         }
         if (effect != null) {
             javafx.geometry.Bounds bounds = node.getLayoutBounds();
-            // Card shadows are expensive under software rendering; suspend them while scrolling.
+            // Shadows are costly on the software pipeline; drop them while the wheel is moving
             if (bounds.getWidth() * bounds.getHeight() >= 20_000) {
                 out.add(new EffectNode(node, effect));
             }
@@ -414,11 +420,8 @@ final class SmoothScroll {
         if (effectCache == null && effectWatchers.isEmpty()) return;
         effectCache = null;
         detachEffectWatchers();
-        if (!effectsSuspended) return;
-        Node content = pane.getContent();
-        if (content == null) return;
-        scanEffects(content);
-        suspendCached();
+        if (effectsSuspended) return;
+        scheduleWarmScan();
     }
 
     private void dropEffectCache() {
@@ -444,6 +447,7 @@ final class SmoothScroll {
             if (node.node.getEffect() == null) node.node.setEffect(node.effect);
         }
         suspended.clear();
+        scheduleWarmScan();
     }
 
     private static double clamp(double v, double min, double max) {

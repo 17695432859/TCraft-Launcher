@@ -58,13 +58,11 @@ public final class Music {
         return Paths.get(gameDir, "TCL", "Music");
     }
 
-    // 设置页刷新背景音乐入口
     public static synchronized void reload(String gameDir) {
         init(gameDir);
         autoStart();
     }
 
-    // 设置页清空背景音乐入口
     public static synchronized void clear() {
         if (player != null) {
             try {
@@ -164,7 +162,6 @@ public final class Music {
         try {
             Media media = new Media(FILES.get(i).toUri().toString());
             player = new MediaPlayer(media);
-            // 时长异步解析
             totalTime = null;
             player.totalDurationProperty().addListener((o, was, now) -> totalTime = now);
             boolean multiple = FILES.size() > 1;

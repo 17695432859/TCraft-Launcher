@@ -373,7 +373,6 @@ public class PageOther implements Page {
             page.getChildren().add(empty);
             newsNodes.add(empty);
         }
-        // 新卡片单独淡入
         int ms = Ui.aniMs(130);
         for (Node n : newsNodes) {
             if (ms <= 0) break;
@@ -385,7 +384,6 @@ public class PageOther implements Page {
         }
     }
 
-    // 骨架屏动画
     private List<Node> newsSkeletons(int count) {
         List<Node> out = new ArrayList<>();
         for (int i = 0; i < count; i++) {
@@ -478,7 +476,6 @@ public class PageOther implements Page {
         return box;
     }
 
-    // UniformToFill
     private void showNewsImage(StackPane box, javafx.scene.image.Image img, double h) {
         javafx.scene.image.ImageView iv = new javafx.scene.image.ImageView(img);
         iv.setPreserveRatio(true);
@@ -556,6 +553,8 @@ public class PageOther implements Page {
         Ui.Card update = Ui.card("独立更新");
         update.add(paragraph("词库与启动器分开更新，不占安装包体积。新增词条后只需更新 engine 目录并提升版本号，"
                 + "启动器会在「检查更新」时拉取新版本。"));
+        update.add(paragraph("开启「进入下载页时静默检查中文引擎更新」后，进入下载页会在后台检查；"
+                + "检查过程不显示提示，发现新版本才会弹出更新窗口。该开关位于 设置 → 网络 → TCL 检查更新。"));
         page.getChildren().add(update);
     }
 

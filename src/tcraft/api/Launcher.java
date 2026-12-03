@@ -16,7 +16,6 @@ public final class Launcher {
         this.host = host;
     }
 
-    /// Returns a snapshot of all registered instances.
     public List<Instance> instances() {
         List<Instance> out = new ArrayList<>();
         tcraft.Data data = tcraft.Data.get();
@@ -26,7 +25,6 @@ public final class Launcher {
         return List.copyOf(out);
     }
 
-    /// Returns the currently selected instance, or `null` when none exists.
     public Instance selected() {
         tcraft.Data data = tcraft.Data.get();
         int index = data.selectedInstance;
@@ -79,17 +77,14 @@ public final class Launcher {
         launch();
     }
 
-    /// Returns the current game directory.
     public Path gameDir() {
         return Path.of(tcraft.Data.get().gameDir);
     }
 
-    /// Returns the launcher configuration directory (the `.tcl` folder).
     public Path baseDir() {
         return tcraft.Data.get().baseDir();
     }
 
-    /// Returns the directory where installed plugins are scanned.
     public Path pluginsDir() {
         return tcraft.Plugins.get().dir();
     }

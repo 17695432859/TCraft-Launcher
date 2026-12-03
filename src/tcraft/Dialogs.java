@@ -78,6 +78,15 @@ public final class Dialogs {
     }
 
     public static void message(MainWindow win, String title, String message, boolean warn, String okText) {
+        message(win, title, message, warn, okText, true);
+    }
+
+    public static void messageForced(MainWindow win, String title, String message) {
+        message(win, title, message, false, "确定", false);
+    }
+
+    private static void message(MainWindow win, String title, String message,
+                                boolean warn, String okText, boolean dismissable) {
         VBox card = new VBox(0);
         card.setPadding(new Insets(22, 22, 23, 22));
         card.setPrefWidth(400);
@@ -99,7 +108,7 @@ public final class Dialogs {
         actions.getChildren().add(Ui.button(okText == null || okText.isEmpty() ? "确定" : okText,
                 warn ? Ui.BTN_RED : Ui.BTN_HIGHLIGHT, win::closeModal));
         card.getChildren().addAll(t, line, body, actions);
-        win.showModal(card, true, warn ? Theme.warnMask : null);
+        win.showModal(card, dismissable, warn ? Theme.warnMask : null);
     }
 
     public static void input(MainWindow win, String title, String hint, String defaultValue,
@@ -554,8 +563,7 @@ public final class Dialogs {
                         }
                         Data.Account target;
                         if (existing != null) {
-                            // Re-adding a role should update it instead of creating
-                            // a duplicate row in the account platform list.
+                            // re-adding a role updates it instead of duplicating the row
                             target = existing;
                             target.name = fname;
                             target.uuid = fuuid;
@@ -822,7 +830,7 @@ public final class Dialogs {
         Skin3D viewer = new Skin3D(196, 240);
         if (!skinRes[0].isEmpty()) viewer.setSkinFile(skinRes[0]);
         if (!viewer.hasSkin()) {
-            // A missing or stale cached file must not leave the 3D canvas blank.
+            // A missing or stale cached file must not leave the 3D canvas blank
             viewer.setSkinFile(defaultGender(account.uuid));
             if (!viewer.hasSkin()) viewer.setSkinFile("Steve");
         }
@@ -904,7 +912,6 @@ public final class Dialogs {
                         win.refreshAccountBadge();
                         viewer.dispose();
                         win.closeModal();
-                        // 静默重建
                         win.openPage(win.currentKey, false);
                         win.toast("皮肤已更换", account.name + " · " + account.skin, 1);
                     }));
@@ -926,10 +933,6 @@ public final class Dialogs {
         win.setModalCloseHook(viewer::dispose);
     }
 
-    /// Shows the accounts saved for every external authentication platform.
-    ///
-    /// One platform can contain several roles; switching a row updates the
-    /// selected account, saves the configuration and closes the dialog.
     public static void platformAccounts(MainWindow win, Data.Account source) {
         if (source == null) return;
         VBox card = msgCard("账户平台");
@@ -996,7 +999,6 @@ public final class Dialogs {
         win.showModal(card);
     }
 
-    /// Switches the selected account from the platform dialog.
     private static void switchPlatformAccount(MainWindow win, Data.Account account) {
         Data d = Data.get();
         int index = d.accounts.indexOf(account);
@@ -1009,7 +1011,6 @@ public final class Dialogs {
         win.toast("已切换启动账户", account.name, 1);
     }
 
-    /// Normalizes a stored API root for platform grouping.
     private static String normalizeServer(String value) {
         String s = value == null ? "" : value.trim();
         while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
@@ -1020,7 +1021,6 @@ public final class Dialogs {
         return normalizeServer(left).equalsIgnoreCase(normalizeServer(right));
     }
 
-    /// Derives the human-readable platform name from an API root.
     static String platformLabel(String value) {
         String url = platformUrl(value);
         try {
@@ -1034,8 +1034,6 @@ public final class Dialogs {
         }
     }
 
-    /// Builds the platform management URL, using the LittleSkin user center
-    /// when the API root belongs to LittleSkin.
     private static String platformUrl(String value) {
         String raw = value == null ? "" : value.trim();
         if (raw.isEmpty()) raw = "https://littleskin.cn/api/yggdrasil";
@@ -1055,7 +1053,6 @@ public final class Dialogs {
         return raw;
     }
 
-    /// Opens the platform management page and reports failures through a toast.
     private static void openPlatform(MainWindow win, String value) {
         String url = platformUrl(value);
         try {

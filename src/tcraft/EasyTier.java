@@ -545,7 +545,7 @@ public final class EasyTier {
         if (p == null) return;
         core = null;
         try {
-            // Snapshot children first: once the parent exits they may be reparented.
+            // Snapshot children first: once the parent exits they may be reparented
             List<ProcessHandle> kids = new ArrayList<>();
             try {
                 p.descendants().forEach(kids::add);
@@ -557,7 +557,7 @@ public final class EasyTier {
             for (ProcessHandle h : kids) {
                 if (h.isAlive()) h.destroyForcibly();
             }
-            // Also catch children spawned after the snapshot.
+            // Also catch children spawned after the snapshot
             try {
                 p.descendants().forEach(h -> {
                     if (h.isAlive()) h.destroyForcibly();
@@ -679,7 +679,7 @@ public final class EasyTier {
                         String cmd = h.info().command().orElse("").toLowerCase(Locale.ROOT);
                         return cmd.contains("easytier-core") && cmd.startsWith(own);
                     })
-                    // Only orphans: never kill a core owned by another live launcher.
+                    // Only orphans: never kill a core owned by another live launcher
                     .filter(h -> h.parent().map(parent -> !parent.isAlive()).orElse(true))
                     .forEach(ProcessHandle::destroyForcibly);
         } catch (Exception ignored) {

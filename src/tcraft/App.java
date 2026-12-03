@@ -135,12 +135,20 @@ public class App extends Application {
                 "https://launchercontent.mojang.com/v2/news.json",
                 "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json");
 
-        Data.get().refreshVersions(false, () -> {
-            if (window != null) window.refreshRight();
+        PauseTransition netWarm = new PauseTransition(Duration.millis(1500));
+        netWarm.setOnFinished(e -> {
+            Data.get().refreshVersions(false, () -> {
+                if (window != null && "launch".equals(window.currentKey)) window.refreshRight();
+            });
         });
+        netWarm.play();
 
         Updates.checkOnStartup(window);
         startStartupInstance();
+
+        PauseTransition memoryTrim = new PauseTransition(Duration.seconds(8));
+        memoryTrim.setOnFinished(e -> Memory.trim());
+        memoryTrim.play();
     }
 
     private void applyInitialTheme() {

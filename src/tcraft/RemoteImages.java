@@ -34,7 +34,13 @@ public final class RemoteImages {
     }
 
     private static final long RETRY_AFTER_MS = 8_000;
-    private static final int MEMORY_LIMIT = 1200;
+    private static final int MEMORY_LIMIT = 256;
+    private static final long CACHE_BUDGET_BYTES = 8L * 1024 * 1024;
+    private static final long CACHE_TARGET_BYTES = 6L * 1024 * 1024;
+    private static final int IDLE_LIMIT = 128;
+    private static final long IDLE_BUDGET_BYTES = 4L * 1024 * 1024;
+    private static final int MAX_DECODE_PX = 192;
+    private static long cacheBytes;
 
     public static Image cached(String url, double size) {
         if (url == null) return null;
@@ -153,8 +159,12 @@ public final class RemoteImages {
                                 : System.currentTimeMillis() + RETRY_AFTER_MS);
                     } else {
                         FAILED.remove(url);
-                        if (CACHE.size() > MEMORY_LIMIT) trimCache();
-                        CACHE.put(key, img);
+                        synchronized (CACHE) {
+                            Image old = CACHE.put(key, img);
+                            if (old != null) cacheBytes -= imageBytes(old);
+                            cacheBytes += imageBytes(img);
+                            trimCacheLocked();
+                        }
                         ACCESSED.put(key, System.currentTimeMillis());
                     }
                     if (FAILED.size() > 2000) trimFailed();
@@ -196,16 +206,33 @@ public final class RemoteImages {
         }
     }
 
-    private static void trimCache() {
-        int target = MEMORY_LIMIT * 3 / 4;
-        if (CACHE.size() <= target) return;
-        // 按最近访问淘汰
+    private static long imageBytes(Image img) {
+        if (img == null) return 0;
+        double w = img.getWidth();
+        double h = img.getHeight();
+        return w > 0 && h > 0 ? (long) (w * h * 4) : 0;
+    }
+
+    private static void trimCacheLocked() {
+        if (CACHE.size() <= MEMORY_LIMIT && cacheBytes <= CACHE_BUDGET_BYTES) return;
+        trimCacheToLocked(MEMORY_LIMIT * 3 / 4, CACHE_TARGET_BYTES);
+    }
+
+    private static void trimCacheToLocked(int maxCount, long maxBytes) {
+        if (CACHE.size() <= maxCount && cacheBytes <= maxBytes) return;
         List<String> keys = new java.util.ArrayList<>(CACHE.keySet());
         keys.sort(java.util.Comparator.comparingLong(k -> ACCESSED.getOrDefault(k, 0L)));
         for (String k : keys) {
-            if (CACHE.size() <= target) break;
-            CACHE.remove(k);
+            if (CACHE.size() <= maxCount && cacheBytes <= maxBytes) break;
+            Image old = CACHE.remove(k);
+            if (old != null) cacheBytes -= imageBytes(old);
             ACCESSED.remove(k);
+        }
+    }
+
+    public static void trimMemory() {
+        synchronized (CACHE) {
+            trimCacheToLocked(IDLE_LIMIT, IDLE_BUDGET_BYTES);
         }
     }
 
@@ -241,7 +268,6 @@ public final class RemoteImages {
         }
     }
 
-    // 缓存按 SHA-1 命名
     private static final java.util.regex.Pattern SHA1_NAME = java.util.regex.Pattern.compile("[0-9a-f]{40}");
 
     private static void prune(Path d) {
@@ -285,7 +311,7 @@ public final class RemoteImages {
     }
 
     private static int decodePx(double size) {
-        return (int) Math.max(8, Math.round(size * 2));
+        return (int) Math.max(8, Math.min(MAX_DECODE_PX, Math.round(size * 2)));
     }
 
     private static Image decode(byte[] bytes, int px) {

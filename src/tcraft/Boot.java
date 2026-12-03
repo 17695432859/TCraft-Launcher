@@ -34,7 +34,7 @@ public final class Boot {
                 try {
                     Log.error("应用更新失败：" + t);
                     Log.error(Log.describe(t));
-                    // Keep the failure report even when update/ is missing.
+                    // keep failure report even if update/ is missing
                     Path marker = Resources.home().resolve("update").resolve("last-apply-error.txt");
                     Files.createDirectories(marker.getParent());
                     Files.writeString(marker, String.valueOf(t));
@@ -71,14 +71,14 @@ public final class Boot {
                     if (lines.size() >= 2 && !lines.get(1).isBlank()) {
                         hasSource = true;
                         waitForPid(parsePid(lines.get(0)), 20_000);
-                        // Data must not be touched while the old process can still hold the lock.
+                        // data must not be touched while old process holds the lock
                         if (!acquireInstanceLock()) {
                             System.err.println("[TCL] old instance still running, retry import later");
                             return;
                         }
                         Path source = Paths.get(lines.get(1).trim());
                         if (!Files.isDirectory(source)) {
-                            // A previous import finished but the marker could not be removed.
+                            // previous import finished but marker could not be removed
                             hasSource = false;
                         } else {
                             applied = applyDataImport(source);
@@ -106,6 +106,7 @@ public final class Boot {
                     + Lang.t("请安装 64 位 Java 17 后重新运行。"), null);
             return;
         }
+        if (relaunchTuned(args)) return;
         if (!acquireInstanceLock()) {
             System.err.println("[TCL] 已有实例在运行，本次启动退出");
             Shell.notifyDesktop("TCraft Launcher", Lang.t("启动器已在运行，请切换到已打开的窗口。"));
@@ -138,6 +139,27 @@ public final class Boot {
             javafx.application.Application.launch(App.class, args);
         } catch (Throwable t) {
             fail(Lang.t("TCraft Launcher 无法启动：\n\n") + t, t);
+        }
+    }
+
+    // 普通启动来自原生壳，未经过 Resources.directLaunchCommand；用低占用参数重启一次。
+    private static boolean relaunchTuned(String[] args) {
+        if (Boolean.getBoolean("tcl.jvmTuned")) return false;
+        Path app = Resources.jar();
+        if (app == null) return false;
+        try {
+            java.util.List<String> cmd = Resources.directLaunchCommand(app, args);
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            try {
+                pb.directory(Resources.home().toFile());
+            } catch (Throwable ignored) {
+                // 工作目录不可用时仍按绝对路径启动
+            }
+            pb.inheritIO().start();
+            return true;
+        } catch (Throwable t) {
+            System.err.println("[TCL] JVM 参数重启失败：" + t);
+            return false;
         }
     }
 
@@ -179,7 +201,7 @@ public final class Boot {
 
     private static boolean acquireInstanceLock() {
         if (instanceLock != null && instanceLock.isValid()) return true;
-        // stub mutex is no longer reliable; the file lock keeps a single instance
+        // stub mutex unreliable; file lock keeps single instance
         Path lockFile = Resources.home().resolve("launcher.lock");
         try {
             // 锁文件可能是符号链接 不能顺它锁外部文件
@@ -230,7 +252,6 @@ public final class Boot {
         }
     }
 
-    // 旧外壳在 .tcl 落过本体缓存 新版不再使用
     private static void cleanupLegacyCache() {
         Path cache = Resources.home().resolve("TCraftLauncher.jar");
         if (!Files.exists(cache)) return;
@@ -283,7 +304,7 @@ public final class Boot {
                     p.getProperty("SystemDisableHardwareAcceleration", "false"));
             System.setProperty("tcl.disableHardwareAcceleration", Boolean.toString(disableGpu));
             if (disableGpu) {
-                // Low-memory mode only limits heap; the GPU pipeline is disabled by the explicit compatibility option.
+                // low-memory mode only limits heap; GPU pipeline disabled elsewhere
                 System.setProperty("prism.order", "sw");
                 System.setProperty("prism.forceGPU", "false");
                 System.setProperty("prism.vsync", "false");
@@ -311,7 +332,7 @@ public final class Boot {
         if (mode.equals("on") || mode.equals("true") || mode.equals("1")) return true;
         if (mode.equals("off") || mode.equals("false") || mode.equals("0")) return false;
         long total = totalMemory();
-        // Auto enables heap limits only on low-memory machines; rendering stays on the platform default.
+        // auto heap limits only on low-memory machines; rendering stays platform default
         return total > 0 && total <= 8L * 1024 * 1024 * 1024;
     }
 
@@ -326,7 +347,7 @@ public final class Boot {
         return 0;
     }
 
-    // Sets the macOS Dock icon before JavaFX starts; Stage icons only cover windows.
+    // set macOS dock icon before JavaFX; Stage icons cover windows only
     private static void initDockIcon() {
         if (!Shell.mac()) return;
         try {
@@ -338,7 +359,7 @@ public final class Boot {
             java.awt.Image icon = javax.imageio.ImageIO.read(url);
             if (icon != null) taskbar.setIconImage(icon);
         } catch (Throwable ignored) {
-            // Non-mac or headless environments keep the platform default.
+            // non-mac/headless keep platform default
         }
     }
 

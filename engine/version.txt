@@ -1,6 +1,6 @@
-version=5
+version=8
 file=zh-engine.tsv.gz
-size=468482
-sha256=db1f44f13608ed2c392bf10ac82c0435af96c8a97af89f85be44160488b2bf24
+size=468926
+sha256=c61711ce0a6b354e894b3fa383126b682d97abc801172d3830e2c898ff412c77
 updated=2026-12-03
-notes=全量中文词库
+notes=补充 PCL 别名、检索词并去重

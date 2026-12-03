@@ -24,13 +24,18 @@ public final class Modrinth {
             new LinkedHashMap<>(32, 0.75f, true) {
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<String, Object[]> eldest) {
-                    return size() > 32;
+                    return size() > 24;
                 }
             });
     private static final long SEARCH_TTL_MS = 90_000L;
 
     public static void clearCache() {
         SEARCH_CACHE.clear();
+        UPDATE_CACHE.clear();
+        VERSIONS_CACHE.clear();
+        PROJECT_CACHE.clear();
+        apiPreferenceKnown = false;
+        preferMirror = true;
     }
 
     public static List<Object> search(String query, String projectType, int limit,
@@ -78,8 +83,8 @@ public final class Modrinth {
         return hits;
     }
 
-    private static final int CACHE_LIMIT = 200;
-    private static final int UPDATE_CACHE_LIMIT = 300;
+    private static final int CACHE_LIMIT = 64;
+    private static final int UPDATE_CACHE_LIMIT = 128;
     private static final long UPDATE_TTL_MS = 600_000L;
 
     private static final Map<String, Object[]> UPDATE_CACHE = Collections.synchronizedMap(
@@ -201,8 +206,54 @@ public final class Modrinth {
         if (report && task != null) task.remainingFiles = 1;
     }
 
+    private static volatile boolean apiPreferenceKnown;
+    private static volatile boolean preferMirror = true;
+
     private static String get(String url) throws IOException {
-        for (String candidate : Mirrors.apiCandidates(url)) {
+        List<String> candidates = Mirrors.apiCandidates(url);
+        if (candidates.isEmpty()) return Http.get(url);
+        if (Mirrors.mirrorFirst()) {
+            // default/mirror modes must not let the official host win first race
+            apiPreferenceKnown = true;
+            preferMirror = true;
+        }
+        if (candidates.size() > 1 && !apiPreferenceKnown) {
+            java.util.concurrent.CompletableFuture<String> winnerBody = new java.util.concurrent.CompletableFuture<>();
+            java.util.concurrent.atomic.AtomicReference<String> winner = new java.util.concurrent.atomic.AtomicReference<>();
+            java.util.concurrent.atomic.AtomicReference<IOException> lastError =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            java.util.concurrent.atomic.AtomicInteger left =
+                    new java.util.concurrent.atomic.AtomicInteger(candidates.size());
+            for (String candidate : candidates) {
+                Http.pool().execute(() -> {
+                    try {
+                        String body = Http.getOnce(candidate, 6);
+                        if (winner.compareAndSet(null, candidate)) winnerBody.complete(body);
+                    } catch (IOException e) {
+                        lastError.set(e);
+                    } finally {
+                        if (left.decrementAndGet() == 0 && !winnerBody.isDone()) {
+                            winnerBody.completeExceptionally(lastError.get() == null
+                                    ? new IOException(Lang.t("请求失败：") + url) : lastError.get());
+                        }
+                    }
+                });
+            }
+            try {
+                String body = winnerBody.get(7, java.util.concurrent.TimeUnit.SECONDS);
+                String hit = winner.get();
+                if (hit != null) {
+                    preferMirror = !hit.equals(url);
+                    apiPreferenceKnown = true;
+                }
+                return body;
+            } catch (Exception e) {
+                throw new IOException(Lang.t("请求失败：") + url, e);
+            }
+        }
+        List<String> ordered = new java.util.ArrayList<>(candidates);
+        if (!preferMirror && ordered.size() > 1) java.util.Collections.reverse(ordered);
+        for (String candidate : ordered) {
             try {
                 return Http.getOnce(candidate, candidate.equals(url) ? 4 : 10);
             } catch (IOException ignored) {

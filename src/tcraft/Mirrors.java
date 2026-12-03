@@ -3,7 +3,7 @@ package tcraft;
 import java.util.ArrayList;
 import java.util.List;
 
-// 加速镜像 默认关闭 失败回退官方
+// 资源镜像默认优先，失败回退官方
 public final class Mirrors {
 
     public static final String PRESET = "https://mod.mcimirror.top";
@@ -13,8 +13,8 @@ public final class Mirrors {
 
     private static String base() {
         try {
-            int mode = Data.get().getInt("SystemMirrorMode", 3);
-            // 3 = 自动测速 候选含官方和内置镜像 按 Sources.rank 排序
+            int mode = Data.get().getInt("SystemMirrorMode", 1);
+            // 1 = built-in mirror, 2 = custom mirror, 3 = speed-test both
             if (mode == 1 || mode == 3) return PRESET;
             if (mode != 2) return null;
             String custom = Data.get().get("SystemMirrorUrl", "");
@@ -34,6 +34,15 @@ public final class Mirrors {
         if (mirrored != null && !mirrored.equals(url)) out.add(mirrored);
         if (url != null && !url.equals(mirrored)) out.add(url);
         return out;
+    }
+
+    public static boolean mirrorFirst() {
+        try {
+            int mode = Data.get().getInt("SystemMirrorMode", 1);
+            return mode == 1 || mode == 2;
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     public static String api(String url) {

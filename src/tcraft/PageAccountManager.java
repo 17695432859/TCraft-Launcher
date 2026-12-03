@@ -119,8 +119,7 @@ public class PageAccountManager implements Page {
             if (!a.online || "msa".equals(a.userType)) continue;
             String key = a.userType + "|" + a.uuid + "|" + a.server;
             if (!autoChecked.add(key)) continue;
-            // Check the server on every start; an old cache can lack the skin
-            // or have expired.
+            // check server on every start; cached skin may be missing or expired
             refreshAccount(a, true);
         }
     }
@@ -328,7 +327,6 @@ public class PageAccountManager implements Page {
         return type + (current ? Lang.t(" · 当前账户") : "");
     }
 
-    /// Returns whether a mouse event originated inside an action button.
     private static boolean inside(Node container, Object target) {
         Node node = target instanceof Node ? (Node) target : null;
         while (node != null) {

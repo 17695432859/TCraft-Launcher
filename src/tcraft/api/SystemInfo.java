@@ -19,42 +19,34 @@ public final class SystemInfo {
         this.host = host;
     }
 
-    /// Returns the operating-system name reported by Java.
     public String osName() {
         return System.getProperty("os.name", "");
     }
 
-    /// Returns the operating-system version.
     public String osVersion() {
         return System.getProperty("os.version", "");
     }
 
-    /// Returns the CPU architecture.
     public String arch() {
         return System.getProperty("os.arch", "");
     }
 
-    /// Returns the current Java version.
     public String javaVersion() {
         return System.getProperty("java.version", "");
     }
 
-    /// Returns the Java vendor.
     public String javaVendor() {
         return System.getProperty("java.vendor", "");
     }
 
-    /// Returns the launcher version.
     public String launcherVersion() {
         return host.launcherVersion();
     }
 
-    /// Returns the current user name.
     public String userName() {
         return System.getProperty("user.name", "");
     }
 
-    /// Returns the machine host name, or an empty string when unavailable.
     public String hostName() {
         try {
             return InetAddress.getLocalHost().getHostName();
@@ -63,42 +55,34 @@ public final class SystemInfo {
         }
     }
 
-    /// Returns the user home directory.
     public Path home() {
         return Path.of(System.getProperty("user.home", "."));
     }
 
-    /// Returns the process working directory.
     public Path workingDir() {
         return Path.of(System.getProperty("user.dir", "."));
     }
 
-    /// Returns the system temporary directory.
     public Path tempDir() {
         return Path.of(System.getProperty("java.io.tmpdir", "."));
     }
 
-    /// Returns the plugin data directory.
     public Path dataDir() {
         return host.info().dir;
     }
 
-    /// Returns the number of processors visible to Java.
     public int cpuCores() {
         return Runtime.getRuntime().availableProcessors();
     }
 
-    /// Returns the maximum heap size in bytes.
     public long maxMemory() {
         return Runtime.getRuntime().maxMemory();
     }
 
-    /// Returns the currently allocated heap size in bytes.
     public long totalMemory() {
         return Runtime.getRuntime().totalMemory();
     }
 
-    /// Returns the free heap size in bytes.
     public long freeMemory() {
         return Runtime.getRuntime().freeMemory();
     }
@@ -108,7 +92,6 @@ public final class SystemInfo {
         return System.getenv().getOrDefault(name, "");
     }
 
-    /// Returns an immutable snapshot of the process environment.
     public Map<String, String> env() {
         return Map.copyOf(System.getenv());
     }
@@ -174,7 +157,7 @@ public final class SystemInfo {
         }
     }
 
-    /// Shows a launcher toast; this method marshals itself onto the JavaFX thread.
+    /// Shows a launcher toast; safe to call from a worker thread.
     public void notify(String title, String message) {
         host.toast(title, message, 1);
     }

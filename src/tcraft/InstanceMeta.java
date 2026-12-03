@@ -134,7 +134,7 @@ public final class InstanceMeta {
         return raw == null ? "" : raw.replace('\r', ' ').replace('\n', ' ').trim();
     }
 
-    // Temp file + rename so a crash mid-write cannot destroy the existing Setup.ini.
+    // Temp file + rename so a crash mid-write cannot destroy the existing Setup.ini
     private static void writeAtomic(Path file, List<String> lines) throws Exception {
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         try {

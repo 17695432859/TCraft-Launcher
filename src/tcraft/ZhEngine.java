@@ -14,8 +14,6 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.zip.GZIPInputStream;
 
-/// Local Chinese search index: segments Chinese queries into English search terms and pins curated projects.
-/// The index is downloaded on demand into `.tcl/engine`; it is not bundled in the jar.
 public final class ZhEngine {
 
     private ZhEngine() {
@@ -70,15 +68,17 @@ public final class ZhEngine {
         }
     }
 
-    private static final Map<String, String> TERMS = new HashMap<>();
-    private static final Map<String, Project> NAMES = new HashMap<>();
-    private static final Map<String, Project> SLUGS = new HashMap<>();
-    private static final Map<String, Project> EN = new HashMap<>();
-    private static final List<Project> PROJECTS = new ArrayList<>();
-    private static final Map<Character, Character> T2S = new HashMap<>();
+    private static final Map<String, String> TERMS = new HashMap<>(16384);
+    private static final Map<String, Project> NAMES = new HashMap<>(16384);
+    private static final Map<String, Project> SLUGS = new HashMap<>(16384);
+    private static final Map<String, Project> EN = new HashMap<>(16384);
+    private static final List<Project> PROJECTS = new ArrayList<>(12000);
+    private static final Map<Character, List<Project>> BY_CHAR = new HashMap<>(1024);
+    private static final Map<Character, Character> T2S = new HashMap<>(512);
     private static final Object LOCK = new Object();
 
     private static volatile boolean loaded;
+    private static volatile boolean warming;
     private static volatile int maxKey = 1;
     private static volatile int version;
 
@@ -141,10 +141,25 @@ public final class ZhEngine {
             SLUGS.clear();
             EN.clear();
             PROJECTS.clear();
+            BY_CHAR.clear();
             T2S.clear();
             maxKey = 1;
         }
         loadIfNeeded();
+    }
+
+    public static void warmUp() {
+        if (!chineseUi() || !installed() || loaded || warming) return;
+        warming = true;
+        Thread t = new Thread(() -> {
+            try {
+                loadIfNeeded();
+            } finally {
+                warming = false;
+            }
+        }, "TCL-ZhEngine-Warmup");
+        t.setDaemon(true);
+        t.start();
     }
 
     private static void loadIfNeeded() {
@@ -156,6 +171,7 @@ public final class ZhEngine {
             SLUGS.clear();
             EN.clear();
             PROJECTS.clear();
+            BY_CHAR.clear();
             T2S.clear();
             maxKey = 1;
             Path file = dataFile();
@@ -164,7 +180,7 @@ public final class ZhEngine {
                 String line;
                 while ((line = r.readLine()) != null) {
                     if (line.isEmpty() || line.charAt(0) == '#') continue;
-                    String[] c = line.split("\t", -1);
+                    String[] c = splitTabs(line);
                     if (c.length < 2) continue;
                     switch (c[0]) {
                         case "T" -> addTerm(c);
@@ -180,6 +196,24 @@ public final class ZhEngine {
                 log("中文引擎加载失败：" + Log.describe(e));
             }
         }
+    }
+
+    private static String[] splitTabs(String line) {
+        int count = 1;
+        for (int i = 0; i < line.length(); i++) {
+            if (line.charAt(i) == '\t') count++;
+        }
+        String[] out = new String[count];
+        int start = 0;
+        int index = 0;
+        for (int i = 0; i < line.length(); i++) {
+            if (line.charAt(i) == '\t') {
+                out[index++] = line.substring(start, i);
+                start = i + 1;
+            }
+        }
+        out[index] = line.substring(start);
+        return out;
     }
 
     private static void addTerm(String[] c) {
@@ -204,14 +238,27 @@ public final class ZhEngine {
         if (p.key.isEmpty()) return;
         NAMES.putIfAbsent(p.key, p);
         if (!aliases.isEmpty()) {
-            for (String alias : aliases.split("\\|")) {
-                String ak = normKey(alias);
+            int start = 0;
+            while (start <= aliases.length()) {
+                int end = aliases.indexOf('|', start);
+                if (end < 0) end = aliases.length();
+                String ak = normKey(aliases.substring(start, end));
                 if (!ak.isEmpty()) NAMES.putIfAbsent(ak, p);
+                if (end == aliases.length()) break;
+                start = end + 1;
             }
         }
         SLUGS.putIfAbsent(normKey(slug), p);
         EN.putIfAbsent(normKey(en), p);
         PROJECTS.add(p);
+        if (p.key.length() >= 2) {
+            for (int i = 0; i < p.key.length(); i++) {
+                char ch = p.key.charAt(i);
+                if (p.key.indexOf(ch) == i) {
+                    BY_CHAR.computeIfAbsent(ch, k -> new ArrayList<>()).add(p);
+                }
+            }
+        }
         if (p.key.length() > maxKey) maxKey = p.key.length();
     }
 
@@ -253,6 +300,7 @@ public final class ZhEngine {
     }
 
     static boolean isHan(char c) {
+        if (c >= '\u4E00' && c <= '\u9FFF') return true;
         return Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN;
     }
 
@@ -314,22 +362,40 @@ public final class ZhEngine {
         }
         Project best = exact != null && typeOk(exact, type) ? exact : null;
         int bestScore = best == null ? 0 : 2000;
-        for (Project p : PROJECTS) {
-            if (!typeOk(p, type) || p.key.length() < 2) continue;
-            if (p == exact) continue;
-            if (key.contains(p.key) || (p.key.contains(key) && key.length() >= 2)) {
-                int score = 500 + Math.min(p.key.length(), key.length()) * 10;
-                if (p.key.length() > key.length()) {
-                    score -= Math.min(8, p.key.length() - key.length());
+        List<Project> candidates = new ArrayList<>(16);
+        if (key.length() >= 2) {
+            int limit = Math.min(maxKey, key.length());
+            for (int from = 0; from < key.length() - 1; from++) {
+                int maxLen = Math.min(limit, key.length() - from);
+                for (int len = 2; len <= maxLen; len++) {
+                    String sub = key.substring(from, from + len);
+                    Project p = NAMES.get(sub);
+                    if (p != null && p != exact && p.key.equals(sub) && typeOk(p, type)) {
+                        addCandidate(candidates, p);
+                    }
                 }
-                Integer old = boost.get(normKey(p.slug));
-                if (old == null || old < score) boost.put(normKey(p.slug), score);
-                Integer oldEn = boost.get(normKey(p.en));
-                if (oldEn == null || oldEn < score) boost.put(normKey(p.en), score);
-                if (score > bestScore) {
-                    best = p;
-                    bestScore = score;
+            }
+            List<Project> bucket = BY_CHAR.get(key.charAt(0));
+            if (bucket != null) {
+                for (Project p : bucket) {
+                    if (p != exact && typeOk(p, type) && p.key.contains(key)) {
+                        addCandidate(candidates, p);
+                    }
                 }
+            }
+        }
+        for (Project p : candidates) {
+            int score = 500 + Math.min(p.key.length(), key.length()) * 10;
+            if (p.key.length() > key.length()) {
+                score -= Math.min(8, p.key.length() - key.length());
+            }
+            Integer old = boost.get(normKey(p.slug));
+            if (old == null || old < score) boost.put(normKey(p.slug), score);
+            Integer oldEn = boost.get(normKey(p.en));
+            if (oldEn == null || oldEn < score) boost.put(normKey(p.en), score);
+            if (score > bestScore) {
+                best = p;
+                bestScore = score;
             }
         }
         if (best != null && best != exact) {
@@ -363,6 +429,10 @@ public final class ZhEngine {
         String english = String.join(" ", parts);
         if (english.length() > 120) english = english.substring(0, 120);
         return new Plan(english, query, direct, boost);
+    }
+
+    private static void addCandidate(List<Project> out, Project p) {
+        if (!out.contains(p)) out.add(p);
     }
 
     private static void addPart(List<String> parts, String value) {

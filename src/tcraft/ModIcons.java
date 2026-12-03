@@ -15,13 +15,13 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-// Reads mod icons from Fabric, Forge, NeoForge, Quilt, mcmod.info, and LiteLoader metadata.
+// mod icon lookup: Fabric/Forge/NeoForge/Quilt/mcmod.info/LiteLoader
 final class ModIcons {
 
     private static final long MAX_BYTES = 8L * 1024 * 1024;
     private static final long MAX_META = 2L * 1024 * 1024;
     private static final int MAX_ENTRIES = 20000;
-    private static final int MAX_CACHE = 1024;
+    private static final int MAX_CACHE = 48;
 
     private static final String[] ROOT_NAMES = {
             "logo.png", "icon.png", "logo.jpg", "icon.jpg", "logo.jpeg", "icon.jpeg"
@@ -53,11 +53,15 @@ final class ModIcons {
     private ModIcons() {
     }
 
+    static void clearCache() {
+        CACHE.clear();
+    }
+
     static Image load(Path mod) {
         if (mod == null || !Files.isRegularFile(mod)) return null;
         String key = key(mod);
         Cached cached = CACHE.get(key);
-        // Cache failures briefly so a replaced jar is picked up without retrying on every paint.
+        // Cache failures briefly so a replaced jar is picked up without retrying on every paint
         if (cached != null && (cached.image != null || System.currentTimeMillis() - cached.time < 30_000)) {
             return cached.image;
         }

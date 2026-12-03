@@ -37,13 +37,10 @@ public final class Http {
         return pool;
     }
 
-    private static final ExecutorService POOL = idlePool(
-            Boolean.getBoolean("tcl.lowMemory") ? 4
-                    : Math.max(4, Math.min(8, Runtime.getRuntime().availableProcessors())), "TCL-Net");
+    private static final ExecutorService POOL = idlePool(6, "TCL-Net");
 
-    // 低内存模式只保留 8 个 HTTP 回调线程
-    private static final ExecutorService ASYNC = idlePool(
-            Boolean.getBoolean("tcl.lowMemory") ? 8 : 64, "TCL-Http");
+    // 异步回调只做轻量收尾，固定少量线程即可，避免默认 64 线程常驻。
+    private static final ExecutorService ASYNC = idlePool(6, "TCL-Http");
 
     private static final HttpClient.Version PREFERRED_VERSION = HttpClient.Version.HTTP_2;
 

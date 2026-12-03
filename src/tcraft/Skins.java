@@ -9,9 +9,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Map;
 
-/// Skin storage and validation. Third-party skins are resolved through the
-/// Yggdrasil profile first, then the site's public CustomSkinAPI when the
-/// profile carries no signed texture property.
 public final class Skins {
 
     private Skins() {
@@ -53,7 +50,7 @@ public final class Skins {
 
     public static String download(String accountName, String url) throws IOException {
         // Hash the texture URL so equal role names on different skin sites
-        // cannot share one cached file.
+        // cannot share one cached file
         return save(accountName + "-" + textureHash(url), Http.getBytes(url));
     }
 
@@ -69,18 +66,7 @@ public final class Skins {
         }
     }
 
-    /// Resolves and stores the skin for an external Yggdrasil account.
-    ///
-    /// The signed `textures` property is not present in every authlib-injector
-    /// response, and some skin sites omit it from the session profile entirely.
-    /// A public CustomSkinAPI lookup is used as the fallback so a valid profile
-    /// still gets its uploaded skin instead of an empty 3D preview.
-    ///
-    /// @param server the account's authentication server
-    /// @param profile the selected game profile
-    /// @param accountName the local file name stem for the downloaded skin
-    /// @return the `Skins/` resource path
-    /// @throws IOException when neither source yields a valid skin PNG
+    // authlib profiles may omit textures; fall back to public CustomSkinAPI
     public static String fetchThirdParty(Yggdrasil.Server server, Yggdrasil.Profile profile,
                                          String accountName) throws IOException {
         IOException first = null;
@@ -105,7 +91,6 @@ public final class Skins {
         throw first != null ? first : new IOException(Lang.t("服务器没有返回该账户的皮肤"));
     }
 
-    /// Reads the public CustomSkinAPI profile for a role name.
     private static String cslSkinUrl(Yggdrasil.Server server, String roleName) throws IOException {
         String site = siteRoot(server);
         if (site.isEmpty()) return null;
@@ -140,7 +125,6 @@ public final class Skins {
         return csl + "/textures/" + hash;
     }
 
-    /// Resolves a root-relative texture path against the platform's site root.
     private static String absoluteTexture(String site, String value) {
         String url = value == null ? "" : value.trim();
         if (url.startsWith("//")) return "https:" + url;
@@ -148,7 +132,6 @@ public final class Skins {
         return url;
     }
 
-    /// Extracts a direct skin URL from the common CSL response shapes.
     private static String firstTextureUrl(Map<String, Object> textures) {
         for (Map.Entry<String, Object> entry : textures.entrySet()) {
             if (entry.getKey() != null
@@ -168,7 +151,6 @@ public final class Skins {
         return "";
     }
 
-    /// Extracts the texture hash used by `/csl/textures/<hash>`.
     private static String firstTextureHash(Map<String, Object> textures) {
         for (Map.Entry<String, Object> entry : textures.entrySet()) {
             if (entry.getKey() != null
@@ -186,9 +168,6 @@ public final class Skins {
         return "";
     }
 
-    /// Removes the Yggdrasil API suffix from a server root, yielding the site
-    /// root used by CustomSkinAPI. Custom roots that do not use the standard
-    /// suffix are returned unchanged.
     private static String siteRoot(Yggdrasil.Server server) {
         String root = server == null || server.apiRoot == null ? "" : server.apiRoot.trim();
         while (root.endsWith("/")) root = root.substring(0, root.length() - 1);

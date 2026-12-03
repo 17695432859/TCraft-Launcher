@@ -104,8 +104,12 @@ public class PageDownload implements Page {
         page.setMaxWidth(Double.MAX_VALUE);
         scroll.setContent(page);
         buildContent(page);
-        if (ZhEngine.chineseUi() && !ZhEngine.installed()) {
-            javafx.application.Platform.runLater(() -> ZhEngineInstaller.promptIfMissing(win));
+        if (ZhEngine.chineseUi()) {
+            if (!ZhEngine.installed()) {
+                javafx.application.Platform.runLater(() -> ZhEngineInstaller.promptIfMissing(win));
+            } else if (data.getBool("AutoCheckZhEngine", true)) {
+                javafx.application.Platform.runLater(() -> ZhEngineInstaller.checkSilently(win));
+            }
         }
         if (startLayer == null) return scroll;
         StackPane root = new StackPane(scroll, startLayer);
@@ -235,7 +239,10 @@ public class PageDownload implements Page {
             vanillaBox.getChildren().add(card);
         }
 
-        buildSelectPage();
+        selectBox = new VBox(0);
+        selectBox.setMaxWidth(Double.MAX_VALUE);
+        selectBox.setVisible(false);
+        selectBox.setManaged(false);
         pagesOverlap = new StackPane(vanillaBox, selectBox);
         pagesOverlap.setPickOnBounds(false);
         StackPane.setAlignment(vanillaBox, Pos.TOP_LEFT);
@@ -262,15 +269,15 @@ public class PageDownload implements Page {
     }
 
 
+    private void ensureSelectPage() {
+        if (selectNameField == null) buildSelectPage();
+    }
+
     private void buildSelectPage() {
-        selectBox = new VBox(0);
-        selectBox.setMaxWidth(Double.MAX_VALUE);
-        selectBox.setVisible(false);
-        selectBox.setManaged(false);
+        selectBox.getChildren().clear();
 
         StackPane nameCard = new StackPane();
         nameCard.setBackground(Ui.fill(Theme.cardBg, 14));
-        nameCard.setEffect(Theme.shadow(5, 0, 0.07, Color.web("#343d4a")));
         nameCard.setPadding(new Insets(12, 12, 10, 12));
         nameCard.setMaxWidth(Double.MAX_VALUE);
 
@@ -728,6 +735,7 @@ public class PageDownload implements Page {
 
     private void minecraftSelected(Data.McVersion v) {
         if (inSelectPage) return;
+        ensureSelectPage();
         selectVersion = v;
         selectIcon.getChildren().setAll(Ui.image(v.icon(), 30, 30, true));
         setName(v.id);
@@ -745,7 +753,7 @@ public class PageDownload implements Page {
         }
         refreshAll();
         enterSelectPage();
-        prefetchAll();
+        // 版本列表按展开的加载器逐个拉取，避免一次性预取十份清单把堆顶满
     }
 
     private void enterSelectPage() {
@@ -962,6 +970,7 @@ public class PageDownload implements Page {
     private int resourcePage = 0;
 
     private void buildResources(VBox page, String category) {
+        ZhEngine.warmUp();
         final String projectType = projectTypeOf(category);
         final int classId = classIdOf(category);
         final boolean isMod = category.equals("Mod");
@@ -1167,8 +1176,6 @@ public class PageDownload implements Page {
                                 Label status, VBox rows, Label pageLab, StackPane prev, StackPane next) {
         String source = sourceCombo.getValue();
         final String query = q == null ? "" : q.trim();
-        final ZhEngine.Plan plan = ZhEngine.plan(query, projectType);
-        final String apiQuery = plan == null ? query : plan.englishQuery;
         String version = versionCombo.getEditor().getText() == null ? "" : versionCombo.getEditor().getText().trim();
         boolean versionValid = !version.isEmpty() && !version.startsWith("全部")
                 && (version.contains(".") || version.contains("w"));
@@ -1203,10 +1210,15 @@ public class PageDownload implements Page {
         prev.setDisable(true);
         next.setDisable(true);
         Thread worker = new Thread(() -> {
+            final ZhEngine.Plan plan = ZhEngine.plan(query, projectType);
+            final String apiQuery = plan == null ? query : plan.englishQuery;
             List<Resource> list = java.util.Collections.synchronizedList(new ArrayList<>());
             String[] err = new String[2];
             java.util.concurrent.CountDownLatch latch =
                     new java.util.concurrent.CountDownLatch((wantMr ? 1 : 0) + (wantCf ? 1 : 0));
+            java.util.concurrent.CountDownLatch first = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicBoolean mrDone = new java.util.concurrent.atomic.AtomicBoolean();
+            java.util.concurrent.atomic.AtomicBoolean cfDone = new java.util.concurrent.atomic.AtomicBoolean();
 
             if (wantMr) {
                 Http.pool().execute(() -> {
@@ -1217,11 +1229,24 @@ public class PageDownload implements Page {
                         boolean canPin = plan != null && offset == 0
                                 && loader == null && !versionValid && mrCategory.isEmpty();
                         if (canPin) {
-                            for (ZhEngine.Project p : plan.direct) {
-                                try {
-                                    got.add(mrProject(Modrinth.projectInfo(p.slug), p));
-                                } catch (Exception ignored) {
+                            try {
+                                java.util.LinkedHashSet<String> slugs = new java.util.LinkedHashSet<>();
+                                for (ZhEngine.Project p : plan.direct) {
+                                    if (p.slug != null && !p.slug.isEmpty()) slugs.add(p.slug);
                                 }
+                                if (!slugs.isEmpty()) {
+                                    java.util.Map<String, java.util.Map<String, Object>> bySlug =
+                                            new java.util.HashMap<>();
+                                    for (Object o : Modrinth.projectsInfo(new ArrayList<>(slugs))) {
+                                        java.util.Map<String, Object> m = Json.obj(o);
+                                        bySlug.put(Json.str(m, "slug", ""), m);
+                                    }
+                                    for (ZhEngine.Project p : plan.direct) {
+                                        java.util.Map<String, Object> m = bySlug.get(p.slug);
+                                        if (m != null) got.add(mrProject(m, p));
+                                    }
+                                }
+                            } catch (Exception ignored) {
                             }
                         }
                         for (Object h : Modrinth.search(apiQuery, projectType, RESOURCE_PAGE_SIZE, versions, loaders,
@@ -1232,6 +1257,8 @@ public class PageDownload implements Page {
                     } catch (Exception e) {
                         err[0] = e.getMessage() == null ? "网络错误" : e.getMessage();
                     } finally {
+                        mrDone.set(true);
+                        first.countDown();
                         latch.countDown();
                     }
                 });
@@ -1265,97 +1292,134 @@ public class PageDownload implements Page {
                     } catch (Exception e) {
                         err[1] = e.getMessage() == null ? "网络错误" : e.getMessage();
                     } finally {
+                        cfDone.set(true);
+                        first.countDown();
                         latch.countDown();
                     }
                 });
             }
             try {
-                // 限时等待 超时放行
-                if (!latch.await(25, java.util.concurrent.TimeUnit.SECONDS)) {
-                    if (err[0] == null) err[0] = "请求超时";
-                    if (err[1] == null) err[1] = "请求超时";
+                // 首个源返回后只给另一源短暂合并窗口，慢源不再拖住整页结果
+                if (!first.await(8, java.util.concurrent.TimeUnit.SECONDS)) {
+                    latch.await(4, java.util.concurrent.TimeUnit.SECONDS);
+                } else if (list.isEmpty()) {
+                    latch.await(6, java.util.concurrent.TimeUnit.SECONDS);
+                } else {
+                    latch.await(500, java.util.concurrent.TimeUnit.MILLISECONDS);
                 }
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
             }
-            String mrError = err[0];
-            String cfError = err[1];
-            // 先快照再排序
-            List<Resource> merged;
-            synchronized (list) {
-                merged = new ArrayList<>(list);
-            }
-            merged.sort((a, b) -> {
-                int sa = plan == null ? 0 : plan.score(a.slug, a.name);
-                int sb = plan == null ? 0 : plan.score(b.slug, b.name);
-                if (sa != sb) return Integer.compare(sb, sa);
-                return Long.compare(b.downloads, a.downloads);
-            });
-            List<Resource> unique = new ArrayList<>(merged.size());
-            java.util.Set<String> seen = new java.util.HashSet<>();
-            java.util.Set<String> seenTitle = new java.util.HashSet<>();
-            for (Resource r : merged) {
-                String key = r.platform + ":" + (r.cfId > 0 ? r.cfId : r.slug);
-                String titleKey = ZhEngine.normKey(r.name);
-                if (!seen.add(key)) continue;
-                if (!titleKey.isEmpty() && !seenTitle.add(titleKey)) continue;
-                unique.add(r);
-            }
-            final List<Resource> fList = unique;
-            if (ZhEngine.chineseUi() && ZhEngine.installed()) {
-                for (Resource r : fList) {
-                    String zh = plan != null ? plan.displayName(r.slug, r.name)
-                            : ZhEngine.zhName(r.slug, r.name);
-                    if (!zh.isEmpty()) r.zhName = zh;
+            if (wantMr && !mrDone.get()) err[0] = "请求超时";
+            if (wantCf && !cfDone.get()) err[1] = "请求超时";
+            final String[] viewErrors = new String[]{null, null};
+            final int[] renderedCount = {-1};
+            final String[] renderedErrors = new String[]{null, null};
+            Runnable render = () -> {
+                String mrError = viewErrors[0];
+                String cfError = viewErrors[1];
+                int rawSize;
+                synchronized (list) {
+                    rawSize = list.size();
                 }
-            }
-            String fMrError = mrError;
-            String fCfError = cfError;
-            String fError = mrError != null ? mrError : cfError;
-            boolean hasMore = list.size() >= RESOURCE_PAGE_SIZE;
-            javafx.application.Platform.runLater(() -> {
-                if (gen != resourceRequestGen) return;
-                rows.getChildren().clear();
-                String partial = null;
-                if (!fList.isEmpty()) {
-                    if (fMrError != null && wantCf) {
-                        partial = "无法连接到 Modrinth，所以目前仅显示了来自 CurseForge 的内容，搜索结果可能不全。\n"
-                                + "请稍后再试，或使用 VPN 改善网络环境。";
-                    } else if (fCfError != null && wantMr) {
-                        String why = fCfError;
-                        partial = Lang.tf("CurseForge 的内容没有取到（%s），当前仅显示 Modrinth 的结果。", why);
-                    }
-                }
-                if (hintError != null) {
-                    boolean show = partial != null;
-                    if (show && hintErrorText != null) hintErrorText.setText(Lang.t(partial));
-                    hintError.setVisible(show);
-                    hintError.setManaged(show);
-                    VBox.setMargin(hintError, new Insets(0, 0, show ? 12 : 0, 0));
-                }
-                if (fList.isEmpty()) {
-                    // fError 查表回退
-                    status.setText(fError == null
-                            ? Lang.t(resourcePage == 0 ? "该分类暂无资源" : "没有更多结果")
-                            : Lang.tf("无法获取%s列表：", Lang.t(category)) + Lang.t(fError));
-                    String empty = fError != null ? Lang.t(fError)
-                            : plan != null ? Lang.t("中文引擎未找到匹配，试试英文名或换个说法。")
-                            : Lang.t("换个关键词或放宽筛选试试。");
-                    rows.getChildren().add(Ui.label(empty, 12.5, Theme.gray2));
-                    prev.setDisable(resourcePage <= 0);
-                    next.setDisable(true);
-                    pageLab.setText(String.valueOf(resourcePage + 1));
+                if (rawSize == renderedCount[0]
+                        && java.util.Objects.equals(mrError, renderedErrors[0])
+                        && java.util.Objects.equals(cfError, renderedErrors[1])) {
                     return;
                 }
-                status.setText((query.isEmpty()
-                        ? Lang.tf("%s · 按下载量", Lang.t(category))
-                        : "「" + query + "」" + (plan == null ? "" : " · " + Lang.t("中文引擎")))
-                        + Lang.tf(" · 第 %d 页（%d）", resourcePage + 1, fList.size()));
-                for (Resource r : fList) rows.getChildren().add(resourceRow(r));
-                prev.setDisable(resourcePage <= 0);
-                next.setDisable(!hasMore);
-                pageLab.setText(String.valueOf(resourcePage + 1));
-            });
+                renderedCount[0] = rawSize;
+                renderedErrors[0] = mrError;
+                renderedErrors[1] = cfError;
+                List<Resource> merged;
+                synchronized (list) {
+                    merged = new ArrayList<>(list);
+                }
+                merged.sort((a, b) -> {
+                    int sa = plan == null ? 0 : plan.score(a.slug, a.name);
+                    int sb = plan == null ? 0 : plan.score(b.slug, b.name);
+                    if (sa != sb) return Integer.compare(sb, sa);
+                    return Long.compare(b.downloads, a.downloads);
+                });
+                List<Resource> unique = new ArrayList<>(merged.size());
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                java.util.Set<String> seenTitle = new java.util.HashSet<>();
+                for (Resource r : merged) {
+                    String key = r.platform + ":" + (r.cfId > 0 ? r.cfId : r.slug);
+                    String titleKey = ZhEngine.normKey(r.name);
+                    if (!seen.add(key)) continue;
+                    if (!titleKey.isEmpty() && !seenTitle.add(titleKey)) continue;
+                    unique.add(r);
+                }
+                final List<Resource> fList = unique;
+                if (ZhEngine.chineseUi() && ZhEngine.installed()) {
+                    for (Resource r : fList) {
+                        String zh = plan != null ? plan.displayName(r.slug, r.name)
+                                : ZhEngine.zhName(r.slug, r.name);
+                        if (!zh.isEmpty()) r.zhName = zh;
+                    }
+                }
+                String fMrError = mrError;
+                String fCfError = cfError;
+                String fError = mrError != null ? mrError : cfError;
+                boolean hasMore = rawSize >= RESOURCE_PAGE_SIZE;
+                javafx.application.Platform.runLater(() -> {
+                    if (gen != resourceRequestGen) return;
+                    String partial = null;
+                    if (!fList.isEmpty()) {
+                        if (fMrError != null && wantCf) {
+                            partial = "无法连接到 Modrinth，所以目前仅显示了来自 CurseForge 的内容，搜索结果可能不全。\n"
+                                    + "请稍后再试，或使用 VPN 改善网络环境。";
+                        } else if (fCfError != null && wantMr) {
+                            String why = fCfError;
+                            partial = Lang.tf("CurseForge 的内容没有取到（%s），当前仅显示 Modrinth 的结果。", why);
+                        }
+                    }
+                    if (hintError != null) {
+                        boolean show = partial != null;
+                        if (show && hintErrorText != null) hintErrorText.setText(Lang.t(partial));
+                        hintError.setVisible(show);
+                        hintError.setManaged(show);
+                        VBox.setMargin(hintError, new Insets(0, 0, show ? 12 : 0, 0));
+                    }
+                    if (fList.isEmpty()) {
+                        // fError 查表回退
+                        status.setText(fError == null
+                                ? Lang.t(resourcePage == 0 ? "该分类暂无资源" : "没有更多结果")
+                                : Lang.tf("无法获取%s列表：", Lang.t(category)) + Lang.t(fError));
+                        String empty = fError != null ? Lang.t(fError)
+                                : plan != null ? Lang.t("中文引擎未找到匹配，试试英文名或换个说法。")
+                                : Lang.t("换个关键词或放宽筛选试试。");
+                        rows.getChildren().setAll(Ui.label(empty, 12.5, Theme.gray2));
+                        prev.setDisable(resourcePage <= 0);
+                        next.setDisable(true);
+                        pageLab.setText(String.valueOf(resourcePage + 1));
+                        return;
+                    }
+                    status.setText((query.isEmpty()
+                            ? Lang.tf("%s · 按下载量", Lang.t(category))
+                            : "「" + query + "」" + (plan == null ? "" : " · " + Lang.t("中文引擎")))
+                            + Lang.tf(" · 第 %d 页（%d）", resourcePage + 1, fList.size()));
+                    List<Node> rowNodes = new ArrayList<>(fList.size());
+                    for (Resource r : fList) rowNodes.add(resourceRow(r));
+                    rows.getChildren().setAll(rowNodes);
+                    prev.setDisable(resourcePage <= 0);
+                    next.setDisable(!hasMore);
+                    pageLab.setText(String.valueOf(resourcePage + 1));
+                });
+            };
+            viewErrors[0] = err[0];
+            viewErrors[1] = err[1];
+            render.run();
+            if (latch.getCount() > 0) {
+                try {
+                    latch.await(8, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                }
+                if (wantMr && !mrDone.get()) viewErrors[0] = "请求超时";
+                if (wantCf && !cfDone.get()) viewErrors[1] = "请求超时";
+                render.run();
+            }
         }, "TCL-Resource-Search");
         worker.setDaemon(true);
         worker.start();

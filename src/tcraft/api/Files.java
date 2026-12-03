@@ -112,12 +112,10 @@ public final class Files {
         return java.nio.file.Files.createFile(path);
     }
 
-    /// Returns the file size in bytes, or `0` when the path is missing.
     public long size(Path path) throws IOException {
         return java.nio.file.Files.exists(path) ? java.nio.file.Files.size(path) : 0L;
     }
 
-    /// Returns the last modified time.
     public Instant lastModified(Path path) throws IOException {
         return java.nio.file.Files.getLastModifiedTime(path).toInstant();
     }

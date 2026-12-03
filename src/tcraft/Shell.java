@@ -210,7 +210,7 @@ public final class Shell {
         }
     }
 
-    // Boot has no JavaFX yet; Windows uses Swing for the same running-instance notice.
+    // Boot has no JavaFX yet; Windows uses Swing for the same running-instance notice
     public static void notifyDesktop(String title, String message) {
         if (isMac()) {
             macAlert(title, message);
