@@ -162,49 +162,6 @@ ctx.events().on("aidesk.status", event -> {
 
 自定义事件会广播给所有已启用插件，包括发送者自己。事件名建议加插件 id 前缀。
 
-## 一个最小“AI 动作执行器”
-
-模型返回 JSON，插件先确认再执行：
-
-```json
-{
-  "reply": "已准备检查 Java 版本",
-  "actions": [
-    { "type": "run", "command": "java -version" },
-    { "type": "type", "text": "今天的待办" },
-    { "type": "screenshot" }
-  ]
-}
-```
-
-```java
-void execute(String reply) {
-    var root = ctx.json().object(ctx.json().parse(reply));
-    var actions = ctx.json().array(root, "actions");
-    if (actions.isEmpty()) return;
-
-    String summary = actions.stream()
-            .map(a -> ctx.json().string(ctx.json().object(a), "type", "?"))
-            .toList().toString();
-    ctx.dialogs().confirmDanger("执行桌面动作", summary, () -> {
-        ctx.scheduler().async(() -> {
-            for (Object raw : actions) {
-                var action = ctx.json().object(raw);
-                switch (ctx.json().string(action, "type", "")) {
-                    case "run" -> ctx.processes().run(ctx.json().string(action, "command", ""));
-                    case "type" -> ctx.desktop().typeText(ctx.json().string(action, "text", ""));
-                    case "key" -> ctx.desktop().tapKey(ctx.json().string(action, "key", ""));
-                    // click / screenshot / open / clipboard 同理
-                }
-            }
-        });
-    });
-}
-```
-
-完整可运行版本见
-[AiDesktopPlugin.java](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/AiDesktopPlugin.java)。
-
 ## 当前没有开放的能力
 
 - 没有安全沙箱、权限弹窗或网络域名白名单；插件和启动器同权限。

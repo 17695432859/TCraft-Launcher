@@ -54,7 +54,6 @@
 能力手册和可运行示例见文档站。
 
 - [插件开发文档站](https://damianjiang.github.io/TCraft-Launcher/wiki/)
-- [AI 桌面助手示例](https://damianjiang.github.io/TCraft-Launcher/wiki/examples/ai-desktop-plugin.zip)
 - [文档源码](plugin-docs)
 
 插件与启动器同进程，拥有完整权限；只安装可信来源的插件。
