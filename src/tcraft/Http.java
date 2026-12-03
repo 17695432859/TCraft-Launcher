@@ -169,8 +169,12 @@ public final class Http {
     }
 
     public static String getOnce(String url, Map<String, String> headers, int timeoutSec) throws IOException {
+        return getOnce(url, headers, timeoutSec, TEXT_MAX_BYTES);
+    }
+
+    public static String getOnce(String url, Map<String, String> headers, int timeoutSec, long maxBytes) throws IOException {
         try {
-            return follow("GET", url, null, Duration.ofSeconds(timeoutSec), headers, null, true);
+            return follow("GET", url, null, Duration.ofSeconds(timeoutSec), headers, null, true, maxBytes);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException(Lang.t("请求被中断"), e);
@@ -313,6 +317,12 @@ public final class Http {
     private static String follow(String method, String url, String body, Duration timeout,
                                  Map<String, String> headers, String contentType,
                                  boolean gzip) throws IOException, InterruptedException {
+        return follow(method, url, body, timeout, headers, contentType, gzip, TEXT_MAX_BYTES);
+    }
+
+    private static String follow(String method, String url, String body, Duration timeout,
+                                 Map<String, String> headers, String contentType,
+                                 boolean gzip, long maxBytes) throws IOException, InterruptedException {
         String current = url;
         Map<String, String> hdrs = headers;
         String m = method;
@@ -367,7 +377,7 @@ public final class Http {
                 throw new IOException("HTTP " + code);
             }
             try (InputStream raw = resp.body()) {
-                return readText(raw, resp);
+                return readText(raw, resp, maxBytes);
             }
         }
         throw new IOException(Lang.t("重定向超过 5 跳：") + url);
@@ -414,20 +424,36 @@ public final class Http {
         throw last == null ? new IOException(Lang.t("请求失败：") + url) : last;
     }
 
-    // 限制解压后大小
-    private static final long TEXT_MAX_BYTES = 20L * 1024 * 1024;
+    // 限制解压后大小；启动器堆只有几十 MB，单次文本响应不能再按 20 MB 上限缓冲
+    private static final long TEXT_MAX_BYTES = 1L * 1024 * 1024;
+
+    private static final class TooLargeException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        TooLargeException() {
+            super(Lang.t("响应超过大小上限"));
+        }
+    }
 
     private static String readText(InputStream raw, HttpResponse<?> resp) throws IOException {
+        return readText(raw, resp, TEXT_MAX_BYTES);
+    }
+
+    private static String readText(InputStream raw, HttpResponse<?> resp, long maxBytes) throws IOException {
+        long declared = resp.headers().firstValueAsLong("content-length").orElse(-1L);
+        if (declared > maxBytes) {
+            throw new TooLargeException();
+        }
         String encoding = resp.headers().firstValue("content-encoding").orElse("");
         byte[] bytes;
         if (encoding.toLowerCase(java.util.Locale.ROOT).contains("gzip")) {
             // gzip 流要显式关 释放 inflater 的本地内存
             try (InputStream in = new java.util.zip.GZIPInputStream(raw)) {
-                bytes = Fetch.readAll(in, 20_000, TEXT_MAX_BYTES);
+                bytes = Fetch.readAll(in, 20_000, maxBytes);
             }
         } else {
             // 20s 无数据断开
-            bytes = Fetch.readAll(raw, 20_000, TEXT_MAX_BYTES);
+            bytes = Fetch.readAll(raw, 20_000, maxBytes);
         }
         String type = resp.headers().firstValue("content-type").orElse("");
         java.nio.charset.Charset cs = StandardCharsets.UTF_8;

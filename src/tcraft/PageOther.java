@@ -521,9 +521,14 @@ public class PageOther implements Page {
             if (!updated.isEmpty()) {
                 status.add(Ui.settingRow("更新时间", Ui.label(updated, 12.5, Theme.gray2)));
             }
-            status.add(Ui.settingRow("词库",
-                    Ui.label(Lang.tf("%d 个词条 · %d 个项目",
-                            ZhEngine.termCount(), ZhEngine.projectCount()), 12.5, Theme.gray2)));
+            Label engineCount = Ui.label("正在统计…", 12.5, Theme.gray2);
+            status.add(Ui.settingRow("词库", engineCount));
+            Threads.start("TCL-Engine-Count", () -> {
+                int terms = ZhEngine.termCount();
+                int projects = ZhEngine.projectCount();
+                javafx.application.Platform.runLater(() ->
+                        engineCount.setText(Lang.tf("%d 个词条 · %d 个项目", terms, projects)));
+            });
         }
         HBox actions = new HBox(12);
         actions.setAlignment(Pos.CENTER_LEFT);

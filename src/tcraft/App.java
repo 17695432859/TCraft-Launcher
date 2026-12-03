@@ -41,6 +41,7 @@ public class App extends Application {
             applyInitialTheme();
             // Data 就绪后重建带代理的客户端
             Data.get().applyProxy();
+            ZhEngine.ensureBundled();
             if (Boolean.getBoolean("tcl.time")) {
                 Data.get().log("阶段：主题与语言 " + (System.nanoTime() - tPhase) / 1_000_000 + " ms");
             }
@@ -106,6 +107,7 @@ public class App extends Application {
         // 空闲后再做 首帧优先
         PauseTransition idle = new PauseTransition(Duration.millis(2000));
         idle.setOnFinished(e -> {
+            ZhEngine.warmUp();
             Thread javaScan = new Thread(() -> {
                 try {
                     Data.get().scanJavaRuntimes();

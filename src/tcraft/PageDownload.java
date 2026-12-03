@@ -72,14 +72,16 @@ public class PageDownload implements Page {
             if ("原版游戏".equals(key)) {
                 data.refreshVersions(true, () -> {
                     if ("download".equals(win.currentKey) && key.equals(data.downloadCategory)) {
-                        win.refreshRight();
+                        win.refreshRight(false);
                     }
                 });
             }
-            win.refreshRight(true);
+            clearResourceCache(key);
+            win.refreshRight(false);
         });
         refresh.addEventHandler(MouseEvent.MOUSE_CLICKED, e -> e.consume());
         refresh.addEventFilter(MouseEvent.MOUSE_CLICKED, e -> {
+            if (Performance.lowEnd()) return;
             RotateTransition rt = new RotateTransition(Duration.millis(520), refresh);
             rt.setByAngle(360);
             rt.play();
@@ -88,7 +90,7 @@ public class PageDownload implements Page {
         item.setOnMouseClicked(e -> {
             if (key.equals(data.downloadCategory)) return;
             data.downloadCategory = key;
-            win.refreshRight(true);
+            win.refreshRight(false);
         });
         VBox.setMargin(item, new Insets(0, 0, 1, 0));
         return item;
@@ -970,7 +972,6 @@ public class PageDownload implements Page {
     private int resourcePage = 0;
 
     private void buildResources(VBox page, String category) {
-        ZhEngine.warmUp();
         final String projectType = projectTypeOf(category);
         final int classId = classIdOf(category);
         final boolean isMod = category.equals("Mod");
@@ -1143,7 +1144,10 @@ public class PageDownload implements Page {
         searchCard.add(searchBody);
         page.getChildren().add(0, searchCard);
         VBox.setMargin(searchCard, new Insets(0, 0, 12, 0));
-        fetchRef[0].run();
+        javafx.application.Platform.runLater(() -> {
+            if (!"download".equals(win.currentKey) || !category.equals(data.downloadCategory)) return;
+            fetchRef[0].run();
+        });
         if (ZhEngine.chineseUi() && !ZhEngine.installed()) {
             javafx.application.Platform.runLater(() -> ZhEngineInstaller.promptIfMissing(win));
         }
@@ -1169,6 +1173,56 @@ public class PageDownload implements Page {
 
     // 仅最新请求可写界面
     private int resourceRequestGen;
+    // 分类页来回切换时先显示上次结果，避免重复请求和空白卡片。
+    private static final java.util.Map<String, java.util.List<Resource>> RESOURCE_CACHE =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, java.util.List<Resource>> eldest) {
+                    return size() > 24;
+                }
+            });
+    // 资源搜索串行执行：快速切换分类时旧请求先退出，避免多个搜索同时占满 HTTP 池和堆
+    private static final java.util.concurrent.ExecutorService RESOURCE_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "TCL-Resource-Search");
+                t.setDaemon(true);
+                return t;
+            });
+    private static final java.util.concurrent.atomic.AtomicInteger RESOURCE_SEQ =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.Semaphore RESOURCE_NET =
+            new java.util.concurrent.Semaphore(2);
+    private static volatile long CURSEFORGE_RETRY_AT;
+    private static volatile Thread RESOURCE_ACTIVE;
+    private volatile Thread pageWorker;
+
+    @Override
+    public void onHide() {
+        resourceRequestGen++;
+        Thread w = pageWorker;
+        if (w != null) w.interrupt();
+    }
+
+    static void clearResourceCache(String category) {
+        synchronized (RESOURCE_CACHE) {
+            RESOURCE_CACHE.keySet().removeIf(k -> k.startsWith(category + "|"));
+        }
+    }
+
+    private static java.util.List<Resource> cacheGet(String key) {
+        java.util.List<Resource> list = RESOURCE_CACHE.get(key);
+        return list == null ? null : new java.util.ArrayList<>(list);
+    }
+
+    private static void cachePut(String key, java.util.List<Resource> list) {
+        if (list == null || list.isEmpty()) return;
+        RESOURCE_CACHE.put(key, new java.util.ArrayList<>(list));
+    }
+
+    private static String cacheKey(String category, String query, String source, int page,
+                                   String version, String loader, int tag) {
+        return category + "|" + query + "|" + source + "|" + page + "|" + version + "|" + loader + "|" + tag;
+    }
 
     private void fetchResources(String q, String category, String projectType, int classId,
                                 ComboBox<String> sourceCombo, ComboBox<String> versionCombo,
@@ -1194,35 +1248,74 @@ public class PageDownload implements Page {
                 ? loaderCombo.getValue().toLowerCase(java.util.Locale.ROOT) : null;
         int offset = resourcePage * RESOURCE_PAGE_SIZE;
         boolean wantMr = !source.equals("CurseForge");
-        boolean wantCf = !source.equals("Modrinth");
+        boolean wantCf = !source.equals("Modrinth")
+                && (source.equals("CurseForge") || System.currentTimeMillis() >= CURSEFORGE_RETRY_AT);
+        final String cacheId = cacheKey(category, query + "|" + projectType + "|" + classId,
+                source, resourcePage, version, loader == null ? "" : loader, tagIdx);
+        final java.util.List<Resource> cached = cacheGet(cacheId);
+        final boolean cacheHit = cached != null && !cached.isEmpty();
+        if (!"download".equals(win.currentKey) || !category.equals(data.downloadCategory)) {
+            return;
+        }
         if (resourceLoadingHost != null && resourceLoadingHost.getParent() instanceof javafx.scene.layout.Pane host) {
             host.getChildren().remove(resourceLoadingHost);
         }
         final int gen = ++resourceRequestGen;
         Ui.LoadCard searchLoad = new Ui.LoadCard(
-                resourcePage == 0 ? Lang.t("正在搜索") : Lang.tf("正在加载第 %d 页", resourcePage + 1),
+                cacheHit ? Lang.t("正在恢复列表")
+                        : (resourcePage == 0 ? Lang.t("正在搜索") : Lang.tf("正在加载第 %d 页", resourcePage + 1)),
                 source.equals("全部") ? "Modrinth · CurseForge" : source);
         rows.getChildren().setAll(searchLoad);
+        final javafx.animation.PauseTransition[] watch = new javafx.animation.PauseTransition[1];
+        watch[0] = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(8));
+        watch[0].setOnFinished(e -> {
+            if (gen != resourceRequestGen) return;
+            if (rows.getChildren().size() == 1 && rows.getChildren().get(0) == searchLoad) {
+                status.setVisible(true);
+                status.setManaged(true);
+                status.setText(Lang.t("请求超时，请检查网络后重试。"));
+                rows.getChildren().setAll(Ui.label(Lang.t("暂时没有拿到资源列表"), 12.5, Theme.gray2));
+                prev.setDisable(resourcePage <= 0);
+                next.setDisable(true);
+            }
+        });
+        watch[0].play();
         javafx.application.Platform.runLater(() -> searchLoad.setStage(
                 source.equals("全部") ? Lang.t("并发请求 Modrinth 与 CurseForge…")
                         : Lang.t("请求 ") + source + "…"));
         // 请求期间禁用翻页
         prev.setDisable(true);
         next.setDisable(true);
-        Thread worker = new Thread(() -> {
+        final int requestSeq = RESOURCE_SEQ.incrementAndGet();
+        Thread previous = RESOURCE_ACTIVE;
+        if (previous != null) previous.interrupt();
+        RESOURCE_EXECUTOR.execute(() -> {
+            if (requestSeq != RESOURCE_SEQ.get()) return;
+            pageWorker = Thread.currentThread();
+            RESOURCE_ACTIVE = pageWorker;
+            try {
             final ZhEngine.Plan plan = ZhEngine.plan(query, projectType);
             final String apiQuery = plan == null ? query : plan.englishQuery;
             List<Resource> list = java.util.Collections.synchronizedList(new ArrayList<>());
+            if (cacheHit) list.addAll(cached);
             String[] err = new String[2];
             java.util.concurrent.CountDownLatch latch =
-                    new java.util.concurrent.CountDownLatch((wantMr ? 1 : 0) + (wantCf ? 1 : 0));
-            java.util.concurrent.CountDownLatch first = new java.util.concurrent.CountDownLatch(1);
-            java.util.concurrent.atomic.AtomicBoolean mrDone = new java.util.concurrent.atomic.AtomicBoolean();
-            java.util.concurrent.atomic.AtomicBoolean cfDone = new java.util.concurrent.atomic.AtomicBoolean();
+                    new java.util.concurrent.CountDownLatch(cacheHit ? 0 : (wantMr ? 1 : 0) + (wantCf ? 1 : 0));
+            java.util.concurrent.CountDownLatch first =
+                    new java.util.concurrent.CountDownLatch(cacheHit ? 0 : 1);
+            java.util.concurrent.atomic.AtomicBoolean mrDone = new java.util.concurrent.atomic.AtomicBoolean(cacheHit);
+            java.util.concurrent.atomic.AtomicBoolean cfDone = new java.util.concurrent.atomic.AtomicBoolean(cacheHit);
 
-            if (wantMr) {
+            if (!cacheHit && wantMr) {
                 Http.pool().execute(() -> {
+                    boolean permit = false;
                     try {
+                        if (requestSeq != RESOURCE_SEQ.get()) return;
+                        permit = RESOURCE_NET.tryAcquire(6, java.util.concurrent.TimeUnit.SECONDS);
+                        if (!permit) {
+                            err[0] = "请求超时";
+                            return;
+                        }
                         List<String> versions = versionValid ? List.of(version) : null;
                         List<String> loaders = loader == null ? null : List.of(loader);
                         List<Resource> got = new ArrayList<>();
@@ -1257,15 +1350,23 @@ public class PageDownload implements Page {
                     } catch (Exception e) {
                         err[0] = e.getMessage() == null ? "网络错误" : e.getMessage();
                     } finally {
+                        if (permit) RESOURCE_NET.release();
                         mrDone.set(true);
                         first.countDown();
                         latch.countDown();
                     }
                 });
             }
-            if (wantCf) {
+            if (!cacheHit && wantCf) {
                 Http.pool().execute(() -> {
+                    boolean permit = false;
                     try {
+                        if (requestSeq != RESOURCE_SEQ.get()) return;
+                        permit = RESOURCE_NET.tryAcquire(6, java.util.concurrent.TimeUnit.SECONDS);
+                        if (!permit) {
+                            err[1] = "请求超时";
+                            return;
+                        }
                         List<Resource> got = new ArrayList<>();
                         int cfLoader = loader == null ? -1 : switch (loader) {
                             case "forge" -> 1;
@@ -1291,7 +1392,9 @@ public class PageDownload implements Page {
                         list.addAll(got);
                     } catch (Exception e) {
                         err[1] = e.getMessage() == null ? "网络错误" : e.getMessage();
+                        CURSEFORGE_RETRY_AT = System.currentTimeMillis() + 5L * 60L * 1000L;
                     } finally {
+                        if (permit) RESOURCE_NET.release();
                         cfDone.set(true);
                         first.countDown();
                         latch.countDown();
@@ -1310,8 +1413,8 @@ public class PageDownload implements Page {
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
             }
-            if (wantMr && !mrDone.get()) err[0] = "请求超时";
-            if (wantCf && !cfDone.get()) err[1] = "请求超时";
+            if (!cacheHit && wantMr && !mrDone.get()) err[0] = "请求超时";
+            if (!cacheHit && wantCf && !cfDone.get()) err[1] = "请求超时";
             final String[] viewErrors = new String[]{null, null};
             final int[] renderedCount = {-1};
             final String[] renderedErrors = new String[]{null, null};
@@ -1362,18 +1465,15 @@ public class PageDownload implements Page {
                 String fCfError = cfError;
                 String fError = mrError != null ? mrError : cfError;
                 boolean hasMore = rawSize >= RESOURCE_PAGE_SIZE;
+                final List<Resource> fUnique = unique;
+                if (!cacheHit) cachePut(cacheId, fUnique);
                 javafx.application.Platform.runLater(() -> {
-                    if (gen != resourceRequestGen) return;
+                    if (watch[0] != null) watch[0].stop();
+                    if (gen != resourceRequestGen
+                            || !"download".equals(win.currentKey)
+                            || !category.equals(data.downloadCategory)) return;
                     String partial = null;
-                    if (!fList.isEmpty()) {
-                        if (fMrError != null && wantCf) {
-                            partial = "无法连接到 Modrinth，所以目前仅显示了来自 CurseForge 的内容，搜索结果可能不全。\n"
-                                    + "请稍后再试，或使用 VPN 改善网络环境。";
-                        } else if (fCfError != null && wantMr) {
-                            String why = fCfError;
-                            partial = Lang.tf("CurseForge 的内容没有取到（%s），当前仅显示 Modrinth 的结果。", why);
-                        }
-                    }
+                    // 单源超时不再占据整块提示；有结果时优先保证列表可读、可操作。
                     if (hintError != null) {
                         boolean show = partial != null;
                         if (show && hintErrorText != null) hintErrorText.setText(Lang.t(partial));
@@ -1416,13 +1516,15 @@ public class PageDownload implements Page {
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                 }
-                if (wantMr && !mrDone.get()) viewErrors[0] = "请求超时";
-                if (wantCf && !cfDone.get()) viewErrors[1] = "请求超时";
+                if (!cacheHit && wantMr && !mrDone.get()) viewErrors[0] = "请求超时";
+                if (!cacheHit && wantCf && !cfDone.get()) viewErrors[1] = "请求超时";
                 render.run();
             }
-        }, "TCL-Resource-Search");
-        worker.setDaemon(true);
-        worker.start();
+            } finally {
+                if (pageWorker == Thread.currentThread()) pageWorker = null;
+                if (RESOURCE_ACTIVE == Thread.currentThread()) RESOURCE_ACTIVE = null;
+            }
+        });
     }
 
     private Resource mrProject(java.util.Map<String, Object> m, ZhEngine.Project p) {

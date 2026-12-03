@@ -39,6 +39,7 @@ public class PageInstanceSetup implements Page {
     private final MainWindow win;
     private final Data data = Data.get();
     private VBox leftList;
+    private int rightBuildGen;
 
     private java.nio.file.Path instanceRoot() {
         Data.Instance ins = data.instance();
@@ -176,6 +177,7 @@ public class PageInstanceSetup implements Page {
 
     @Override
     public Node right() {
+        final int gen = ++rightBuildGen;
         ScrollPane scroll = Ui.scroll(new StackPane());
         VBox page = new VBox();
         page.setPadding(new Insets(22, 28, 28, 28));
@@ -187,13 +189,13 @@ public class PageInstanceSetup implements Page {
             case "options" -> buildOptions(page);
             case "history" -> buildHistory(page);
             case "settings" -> buildSettings(page);
-            case "mods" -> buildMods(page);
+            case "mods" -> buildMods(page, gen);
             case "updates" -> buildUpdates(page);
-            case "resourcepacks" -> buildPacks(page, "resourcepacks", "资源包");
-            case "shaders" -> buildPacks(page, "shaderpacks", "光影");
-            case "saves" -> buildSaves(page);
-            case "savesdatapack" -> buildSavesDatapack(page);
-            case "screenshots" -> buildScreenshots(page);
+            case "resourcepacks" -> buildPacks(page, "resourcepacks", "资源包", gen);
+            case "shaders" -> buildPacks(page, "shaderpacks", "光影", gen);
+            case "saves" -> buildSaves(page, gen);
+            case "savesdatapack" -> buildSavesDatapack(page, gen);
+            case "screenshots" -> buildScreenshots(page, gen);
             case "schematics" -> buildSchematics(page);
             case "server" -> buildServer(page);
             case "jarinjar" -> buildJarInJar(page);
@@ -202,6 +204,11 @@ public class PageInstanceSetup implements Page {
             default -> buildOverview(page);
         }
         return scroll;
+    }
+
+    @Override
+    public void onHide() {
+        rightBuildGen++;
     }
 
     private void header(VBox page, String title, String subtitle) {
@@ -1484,11 +1491,13 @@ public class PageInstanceSetup implements Page {
         });
     }
 
-    private void buildMods(VBox page) {
+    private void buildMods(VBox page, int gen) {
         Path modsDir = instanceRoot().resolve("mods");
-        List<Path> mods = listModFiles(modsDir);
-        long enabledCount = mods.stream().filter(p -> !isDisabledPack(p)).count();
-        header(page, "Mod 管理", Lang.tf("共 %d 个，已启用 %d 个。", mods.size(), enabledCount));
+        Label subtitle = Ui.label(Lang.t("正在读取 Mod 列表…"), 13, Theme.text);
+        subtitle.setOpacity(0.55);
+        VBox head = new VBox(5, Ui.bold("Mod 管理", 30, Theme.text), subtitle);
+        VBox.setMargin(head, new Insets(0, 0, 18, 0));
+        page.getChildren().add(head);
         HBox actions = new HBox(10);
         actions.getChildren().addAll(
                 Ui.button("打开 Mod 文件夹", Ui.BTN_NORMAL, () -> {
@@ -1508,39 +1517,62 @@ public class PageInstanceSetup implements Page {
         page.getChildren().add(actions);
         VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
         Ui.Card card = addCard(page, "已安装 Mod");
-        if (mods.isEmpty()) {
-            Label empty = Ui.label("这个实例的 mods 文件夹是空的。\n点击「安装 Mod」选择文件，或把 .jar 直接拖进来。", 12.5, Theme.gray2);
-            empty.setWrapText(true);
-            card.add(empty);
-        } else {
-            String[] filter = {"0"};
-            int[] pageNo = {0};
-            int[] pageSize = {pageSize("UiPageSizeMods", 20)};
-            HBox filterRow = new HBox(6);
-            VBox rows = new VBox(0);
-            ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
-            sizeBox.setOnAction(e -> {
-                pageSize[0] = Integer.parseInt(sizeBox.getValue());
-                data.set("UiPageSizeMods", pageSize[0]);
-                pageNo[0] = 0;
-                renderModList(page, mods, filter, pageNo, pageSize, filterRow, rows, modsDir);
+        VBox body = new VBox(0);
+        body.getChildren().add(Ui.loadingCard(Lang.t("正在读取 Mod 列表…")));
+        card.add(body);
+        Threads.start("TCL-Mods-Scan", () -> {
+            ModScan scan = scanMods(modsDir);
+            javafx.application.Platform.runLater(() -> {
+                if (gen != rightBuildGen) return;
+                subtitle.setText(Lang.tf("共 %d 个，已启用 %d 个。", scan.all.size(), scan.enabled.size()));
+                if (scan.all.isEmpty()) {
+                    Label empty = Ui.label("这个实例的 mods 文件夹是空的。\n点击「安装 Mod」选择文件，或把 .jar 直接拖进来。", 12.5, Theme.gray2);
+                    empty.setWrapText(true);
+                    body.getChildren().setAll(empty);
+                    return;
+                }
+                String[] filter = {"0"};
+                int[] pageNo = {0};
+                int[] pageSize = {pageSize("UiPageSizeMods", 20)};
+                HBox filterRow = new HBox(6);
+                VBox rows = new VBox(0);
+                ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
+                sizeBox.setOnAction(e -> {
+                    pageSize[0] = Integer.parseInt(sizeBox.getValue());
+                    data.set("UiPageSizeMods", pageSize[0]);
+                    pageNo[0] = 0;
+                    renderModList(scan, filter, pageNo, pageSize, filterRow, rows, modsDir);
+                });
+                HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
+                VBox.setMargin(filterRow, new Insets(0, 0, 6, 0));
+                body.getChildren().setAll(filterRow, sizeRow, rows);
+                renderModList(scan, filter, pageNo, pageSize, filterRow, rows, modsDir);
             });
-            HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
-            renderModList(page, mods, filter, pageNo, pageSize, filterRow, rows, modsDir);
-            card.add(filterRow);
-            VBox.setMargin(filterRow, new Insets(0, 0, 6, 0));
-            card.add(sizeRow);
-            card.add(rows);
-        }
+        });
         Ui.dropFiles(page, files -> importMods(modsDir, files));
     }
 
-    private void renderModList(VBox page, List<Path> mods, String[] filter, int[] pageNo, int[] pageSize,
+    private static final class ModScan {
+        final List<Path> all = new ArrayList<>();
+        final List<Path> enabled = new ArrayList<>();
+        final List<Path> disabled = new ArrayList<>();
+    }
+
+    private ModScan scanMods(Path dir) {
+        ModScan scan = new ModScan();
+        scan.all.addAll(listModFiles(dir));
+        for (Path p : scan.all) {
+            if (isDisabledPack(p)) scan.disabled.add(p);
+            else scan.enabled.add(p);
+        }
+        return scan;
+    }
+
+    private void renderModList(ModScan scan, String[] filter, int[] pageNo, int[] pageSize,
                                HBox filterRow, VBox rows, Path modsDir) {
         filterRow.getChildren().clear();
-        long en = mods.stream().filter(p -> !isDisabledPack(p)).count();
-        String[] opts = {Lang.tf("全部 (%d)", mods.size()), Lang.tf("启用 (%d)", en),
-                Lang.tf("禁用 (%d)", mods.size() - en)};
+        String[] opts = {Lang.tf("全部 (%d)", scan.all.size()), Lang.tf("启用 (%d)", scan.enabled.size()),
+                Lang.tf("禁用 (%d)", scan.disabled.size())};
         for (int i = 0; i < opts.length; i++) {
             String label = opts[i];
             int idx = i;
@@ -1548,27 +1580,21 @@ public class PageInstanceSetup implements Page {
             filterRow.getChildren().add(Ui.button(label, active ? Ui.BTN_THEME : Ui.BTN_NORMAL, () -> {
                 filter[0] = String.valueOf(idx);
                 pageNo[0] = 0;
-                renderModList(page, mods, filter, pageNo, pageSize, filterRow, rows, modsDir);
+                renderModList(scan, filter, pageNo, pageSize, filterRow, rows, modsDir);
             }));
         }
-        List<Path> visible = new java.util.ArrayList<>();
-        int f = Integer.parseInt(filter[0]);
-        for (Path mod : mods) {
-            boolean enabled = !isDisabledPack(mod);
-            if (f == 1 && !enabled) continue;
-            if (f == 2 && enabled) continue;
-            visible.add(mod);
-        }
-        int pages = Math.max(1, (visible.size() + pageSize[0] - 1) / pageSize[0]);
+        List<Path> source = filter[0].equals("1") ? scan.enabled
+                : filter[0].equals("2") ? scan.disabled : scan.all;
+        int pages = Math.max(1, (source.size() + pageSize[0] - 1) / pageSize[0]);
         pageNo[0] = Math.min(pageNo[0], pages - 1);
         int from = pageNo[0] * pageSize[0];
-        int to = Math.min(from + pageSize[0], visible.size());
+        int to = Math.min(from + pageSize[0], source.size());
         rows.getChildren().clear();
-        for (int i = from; i < to; i++) rows.getChildren().add(modRow(modsDir, visible.get(i)));
+        for (int i = from; i < to; i++) rows.getChildren().add(modRow(modsDir, source.get(i)));
         if (pages > 1) {
-            rows.getChildren().add(Ui.pager(pageNo[0], pages, visible.size(), targetPage -> {
+            rows.getChildren().add(Ui.pager(pageNo[0], pages, source.size(), targetPage -> {
                 pageNo[0] = targetPage;
-                renderModList(page, mods, filter, pageNo, pageSize, filterRow, rows, modsDir);
+                renderModList(scan, filter, pageNo, pageSize, filterRow, rows, modsDir);
             }));
         }
     }
@@ -1861,24 +1887,17 @@ public class PageInstanceSetup implements Page {
         applyAllUpdates(List.of(new UpdateItem(oldMod, latest)));
     }
 
-    private void buildPacks(VBox page, String folder, String label) {
+    private void buildPacks(VBox page, String folder, String label, int gen) {
         Path root = instanceRoot();
         Path dir = root.resolve(folder);
         boolean isShader = folder.equals("shaderpacks");
-        List<Path> packs = listPacks(dir);
-        long enabledCount = packs.stream().filter(p -> !isDisabledPack(p)).count();
-        header(page, label, Lang.tf("共 %d 个，已启用 %d 个。", packs.size(), enabledCount));
-        if (isShader) {
-            String current = currentShader(root);
-            if (!current.isEmpty()) {
-                page.getChildren().add(Ui.hint(Lang.t("当前使用光影包：") + current, 0));
-                VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
-            }
-            if (!hasShaderLoader()) {
-                page.getChildren().add(Ui.hint("mods 文件夹中没有检测到 Iris / Oculus / OptiFine，光影包不会生效。", 1));
-                VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
-            }
-        }
+        Label subtitle = Ui.label(Lang.t("正在读取列表…"), 13, Theme.text);
+        subtitle.setOpacity(0.55);
+        VBox head = new VBox(5, Ui.bold(label, 30, Theme.text), subtitle);
+        VBox.setMargin(head, new Insets(0, 0, 18, 0));
+        page.getChildren().add(head);
+        VBox hints = new VBox(0);
+        page.getChildren().add(hints);
         HBox actions = new HBox(10);
         actions.getChildren().addAll(
                 Ui.button("打开文件夹", Ui.BTN_NORMAL, () -> {
@@ -1894,27 +1913,52 @@ public class PageInstanceSetup implements Page {
         page.getChildren().add(actions);
         VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
         Ui.Card card = addCard(page, Lang.tf("%s列表", Lang.t(label)));
-        if (packs.isEmpty()) {
-            Label empty = Ui.label(Lang.tf("这个文件夹是空的。把 %s 的 .zip 直接拖进来，或点「导入 %s」。",
-                    Lang.t(label), Lang.t(label)), 12.5, Theme.gray2);
-            empty.setWrapText(true);
-            card.add(empty);
-        } else {
-            int[] pageNo = {0};
-            int[] pageSize = {pageSize("UiPageSizePacks", 20)};
-            VBox rows = new VBox(0);
-            ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
-            sizeBox.setOnAction(e -> {
-                pageSize[0] = Integer.parseInt(sizeBox.getValue());
-                data.set("UiPageSizePacks", pageSize[0]);
-                pageNo[0] = 0;
+        VBox body = new VBox(0);
+        body.getChildren().add(Ui.loadingCard(Lang.t("正在读取列表…")));
+        card.add(body);
+        Threads.start("TCL-Pack-Scan", () -> {
+            List<Path> packs = listPacks(dir);
+            long enabledCount = packs.stream().filter(p -> !isDisabledPack(p)).count();
+            String current = isShader ? currentShader(root) : "";
+            boolean shaderLoader = isShader && hasShaderLoader();
+            javafx.application.Platform.runLater(() -> {
+                if (gen != rightBuildGen) return;
+                subtitle.setText(Lang.tf("共 %d 个，已启用 %d 个。", packs.size(), enabledCount));
+                hints.getChildren().clear();
+                if (isShader) {
+                    if (!current.isEmpty()) {
+                        Node hint = Ui.hint(Lang.t("当前使用光影包：") + current, 0);
+                        hints.getChildren().add(hint);
+                        VBox.setMargin(hint, new Insets(0, 0, 10, 0));
+                    }
+                    if (!shaderLoader) {
+                        Node hint = Ui.hint("mods 文件夹中没有检测到 Iris / Oculus / OptiFine，光影包不会生效。", 1);
+                        hints.getChildren().add(hint);
+                        VBox.setMargin(hint, new Insets(0, 0, 10, 0));
+                    }
+                }
+                if (packs.isEmpty()) {
+                    Label empty = Ui.label(Lang.tf("这个文件夹是空的。把 %s 的 .zip 直接拖进来，或点「导入 %s」。",
+                            Lang.t(label), Lang.t(label)), 12.5, Theme.gray2);
+                    empty.setWrapText(true);
+                    body.getChildren().setAll(empty);
+                    return;
+                }
+                int[] pageNo = {0};
+                int[] pageSize = {pageSize("UiPageSizePacks", 20)};
+                VBox rows = new VBox(0);
+                ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
+                sizeBox.setOnAction(e -> {
+                    pageSize[0] = Integer.parseInt(sizeBox.getValue());
+                    data.set("UiPageSizePacks", pageSize[0]);
+                    pageNo[0] = 0;
+                    renderPacks(root, dir, folder, label, isShader, packs, pageNo, pageSize, rows);
+                });
+                HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
+                body.getChildren().setAll(sizeRow, rows);
                 renderPacks(root, dir, folder, label, isShader, packs, pageNo, pageSize, rows);
             });
-            HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
-            card.add(sizeRow);
-            card.add(rows);
-            renderPacks(root, dir, folder, label, isShader, packs, pageNo, pageSize, rows);
-        }
+        });
         Ui.dropFiles(page, files -> importPacks(dir, label, files));
     }
 
@@ -2338,20 +2382,13 @@ public class PageInstanceSetup implements Page {
         }
     }
 
-    private void buildSaves(VBox page) {
+    private void buildSaves(VBox page, int gen) {
         Path savesDir = instanceRoot().resolve("saves");
-        List<Path> saves = new ArrayList<>();
-        try {
-            if (Files.isDirectory(savesDir)) {
-                try (var s = Files.list(savesDir)) {
-                    s.filter(Files::isDirectory).limit(10000)
-                            .forEach(saves::add);
-                    saves.sort(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT)));
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        header(page, "存档", Lang.tf("共 %d 个世界。", saves.size()));
+        Label subtitle = Ui.label(Lang.t("正在读取存档…"), 13, Theme.text);
+        subtitle.setOpacity(0.55);
+        VBox head = new VBox(5, Ui.bold("存档", 30, Theme.text), subtitle);
+        VBox.setMargin(head, new Insets(0, 0, 18, 0));
+        page.getChildren().add(head);
         HBox actions = new HBox(10);
         actions.getChildren().addAll(
                 Ui.button("打开存档文件夹", Ui.BTN_NORMAL, () -> {
@@ -2366,26 +2403,53 @@ public class PageInstanceSetup implements Page {
         page.getChildren().add(actions);
         VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
         Ui.Card card = addCard(page, "世界列表");
-        if (saves.isEmpty()) {
-            card.add(Ui.label("还没有存档。在游戏中创建世界后，这里会显示你的存档。", 12.5, Theme.gray2));
-        } else {
-            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
-            int[] pageSize = {pageSize("UiPageSizeSaves", 20)};
-            int[] pageNo = {0};
-            VBox rows = new VBox(1);
-            ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
-            sizeBox.setOnAction(e -> {
-                pageSize[0] = Integer.parseInt(sizeBox.getValue());
-                data.set("UiPageSizeSaves", pageSize[0]);
-                pageNo[0] = 0;
+        VBox body = new VBox(0);
+        body.getChildren().add(Ui.loadingCard(Lang.t("正在读取存档…")));
+        card.add(body);
+        Threads.start("TCL-Saves-Scan", () -> {
+            List<Path> saves = listSaves(savesDir);
+            javafx.application.Platform.runLater(() -> {
+                if (gen != rightBuildGen) return;
+                subtitle.setText(Lang.tf("共 %d 个世界。", saves.size()));
+                if (saves.isEmpty()) {
+                    Label empty = Ui.label("还没有存档。在游戏中创建世界后，这里会显示你的存档。", 12.5, Theme.gray2);
+                    empty.setWrapText(true);
+                    body.getChildren().setAll(empty);
+                    buildSaveBackups(page, gen);
+                    return;
+                }
+                DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
+                int[] pageSize = {pageSize("UiPageSizeSaves", 20)};
+                int[] pageNo = {0};
+                VBox rows = new VBox(1);
+                ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
+                sizeBox.setOnAction(e -> {
+                    pageSize[0] = Integer.parseInt(sizeBox.getValue());
+                    data.set("UiPageSizeSaves", pageSize[0]);
+                    pageNo[0] = 0;
+                    renderSaves(saves, fmt, pageNo, pageSize, rows);
+                });
+                HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
+                body.getChildren().setAll(sizeRow, rows);
                 renderSaves(saves, fmt, pageNo, pageSize, rows);
+                buildSaveBackups(page, gen);
             });
-            HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
-            card.add(sizeRow);
-            card.add(rows);
-            renderSaves(saves, fmt, pageNo, pageSize, rows);
+        });
+    }
+
+    private List<Path> listSaves(Path savesDir) {
+        List<Path> saves = new ArrayList<>();
+        try {
+            if (Files.isDirectory(savesDir)) {
+                try (var s = Files.list(savesDir)) {
+                    s.filter(Files::isDirectory).limit(10000)
+                            .forEach(saves::add);
+                    saves.sort(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT)));
+                }
+            }
+        } catch (Exception ignored) {
         }
-        buildSaveBackups(page);
+        return saves;
     }
 
     private void renderSaves(List<Path> saves, DateTimeFormatter fmt, int[] pageNo, int[] pageSize, VBox rows) {
@@ -2427,8 +2491,23 @@ public class PageInstanceSetup implements Page {
         }
     }
 
-    private void buildSaveBackups(VBox page) {
+    private void buildSaveBackups(VBox page, int gen) {
         Path dir = instanceRoot().resolve("backups").resolve("saves");
+        Ui.Card card = addCard(page, "存档备份");
+        VBox body = new VBox(0);
+        body.getChildren().add(Ui.loadingCard(Lang.t("正在读取备份…")));
+        card.add(body);
+        Threads.start("TCL-SaveBackup-Scan", () -> {
+            List<Path> backups = scanSaveBackups(dir);
+            javafx.application.Platform.runLater(() -> {
+                if (gen != rightBuildGen) return;
+                body.getChildren().clear();
+                renderSaveBackups(body, dir, backups);
+            });
+        });
+    }
+
+    private List<Path> scanSaveBackups(Path dir) {
         List<Path> backups = new ArrayList<>();
         try {
             if (Files.isDirectory(dir)) {
@@ -2441,7 +2520,10 @@ public class PageInstanceSetup implements Page {
             }
         } catch (Exception ignored) {
         }
-        Ui.Card card = addCard(page, "存档备份");
+        return backups;
+    }
+
+    private void renderSaveBackups(VBox body, Path dir, List<Path> backups) {
         HBox actions = new HBox(10);
         actions.setAlignment(Pos.CENTER_LEFT);
         actions.getChildren().addAll(
@@ -2454,9 +2536,9 @@ public class PageInstanceSetup implements Page {
                     }
                 }),
                 Ui.label(Lang.tf("共 %d 份备份。", backups.size()), 11.5, Theme.gray2));
-        card.add(actions);
+        body.getChildren().add(actions);
         if (backups.isEmpty()) {
-            card.add(Ui.label("还没有备份。点存档右侧的备份按钮即可生成。", 12.5, Theme.gray2));
+            body.getChildren().add(Ui.label("还没有备份。点存档右侧的备份按钮即可生成。", 12.5, Theme.gray2));
             return;
         }
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
@@ -2483,7 +2565,7 @@ public class PageInstanceSetup implements Page {
                             win.toast("删除失败", e.getMessage(), 3);
                         }
                     }, true)));
-            card.add(item);
+            body.getChildren().add(item);
         }
     }
 
@@ -2681,36 +2763,52 @@ public class PageInstanceSetup implements Page {
                 });
     }
 
-    private void buildScreenshots(VBox page) {
+    private void buildScreenshots(VBox page, int gen) {
         Path dir = instanceRoot().resolve("screenshots");
-        List<Path> allShots = listFiles(dir, ".png", ".jpg", ".jpeg");
-        allShots.sort(Comparator.comparingLong((Path p) -> {
-            try {
-                return Files.getLastModifiedTime(p).toMillis();
-            } catch (Exception e) {
-                return 0L;
-            }
-        }).reversed());
-        int range = data.getInt("UiShotRange", 0);
-        List<Path> shots = new ArrayList<>(allShots);
-        if (range > 0) {
-            long now = System.currentTimeMillis();
-            long threshold;
-            if (range == 1) {
-                threshold = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
-            } else {
-                long span = range == 2 ? 7 * 86400_000L : 30 * 86400_000L;
-                threshold = now - span;
-            }
-            long cut = threshold;
-            shots.removeIf(p -> {
+        VBox shell = new VBox(0);
+        shell.getChildren().add(Ui.loadingCard(Lang.t("正在读取截图…")));
+        page.getChildren().add(shell);
+        Threads.start("TCL-Shots-Scan", () -> {
+            List<Path> allShots = listFiles(dir, ".png", ".jpg", ".jpeg");
+            allShots.sort(Comparator.comparingLong((Path p) -> {
                 try {
-                    return Files.getLastModifiedTime(p).toMillis() < cut;
+                    return Files.getLastModifiedTime(p).toMillis();
                 } catch (Exception e) {
-                    return false;
+                    return 0L;
                 }
+            }).reversed());
+            int range = data.getInt("UiShotRange", 0);
+            List<Path> shots = new ArrayList<>(allShots);
+            if (range > 0) {
+                long now = System.currentTimeMillis();
+                long threshold;
+                if (range == 1) {
+                    threshold = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+                } else {
+                    long span = range == 2 ? 7 * 86400_000L : 30 * 86400_000L;
+                    threshold = now - span;
+                }
+                long cut = threshold;
+                shots.removeIf(p -> {
+                    try {
+                        return Files.getLastModifiedTime(p).toMillis() < cut;
+                    } catch (Exception e) {
+                        return false;
+                    }
+                });
+            }
+            final List<Path> fAll = allShots;
+            final List<Path> fShots = shots;
+            javafx.application.Platform.runLater(() -> {
+                if (gen != rightBuildGen) return;
+                page.getChildren().clear();
+                buildScreenshotsContent(page, dir, fAll, fShots);
             });
-        }
+        });
+    }
+
+    private void buildScreenshotsContent(VBox page, Path dir, List<Path> allShots, List<Path> shots) {
+        int range = data.getInt("UiShotRange", 0);
         header(page, "截图", Lang.tf("共 %d 张截图。", shots.size()));
         ComboBox<String> timeBox = Ui.combo(new String[]{"全部时间", "今天", "近 7 天", "近 30 天"}, range);
         timeBox.setOnAction(e -> {
@@ -3347,8 +3445,50 @@ public class PageInstanceSetup implements Page {
         }
     }
 
-    private void buildSavesDatapack(VBox page) {
+    private void buildSavesDatapack(VBox page, int gen) {
         Path dir = instanceRoot().resolve("saves");
+        Label subtitle = Ui.label(Lang.t("正在读取数据包…"), 13, Theme.text);
+        subtitle.setOpacity(0.55);
+        VBox head = new VBox(5, Ui.bold("存档数据包", 30, Theme.text), subtitle);
+        VBox.setMargin(head, new Insets(0, 0, 18, 0));
+        page.getChildren().add(head);
+        HBox actions = new HBox(10);
+        actions.getChildren().addAll(
+                Ui.button("打开存档文件夹", Ui.BTN_NORMAL, () -> openFolder(dir.toString())),
+                Ui.button("刷新", Ui.BTN_NORMAL, () -> win.refreshRightWithLoading()));
+        page.getChildren().add(actions);
+        VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
+        Ui.Card card = addCard(page, "数据包列表");
+        VBox body = new VBox(0);
+        body.getChildren().add(Ui.loadingCard(Lang.t("正在读取数据包…")));
+        card.add(body);
+        Threads.start("TCL-SaveDatapack-Scan", () -> {
+            java.util.List<Path> packs = scanSavesDatapacks(dir);
+            javafx.application.Platform.runLater(() -> {
+                if (gen != rightBuildGen) return;
+                subtitle.setText(Lang.tf("共 %d 个数据包。", packs.size()));
+                if (packs.isEmpty()) {
+                    body.getChildren().setAll(Ui.label("还没有数据包。把数据包放到存档的 datapacks 文件夹中即可。", 12.5, Theme.gray2));
+                    return;
+                }
+                int[] pageSize = {pageSize("UiPageSizeDatapacks", 20)};
+                int[] pageNo = {0};
+                VBox rows = new VBox(0);
+                ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
+                sizeBox.setOnAction(e -> {
+                    pageSize[0] = Integer.parseInt(sizeBox.getValue());
+                    data.set("UiPageSizeDatapacks", pageSize[0]);
+                    pageNo[0] = 0;
+                    renderDatapacks(packs, pageNo, pageSize, rows);
+                });
+                HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
+                body.getChildren().setAll(sizeRow, rows);
+                renderDatapacks(packs, pageNo, pageSize, rows);
+            });
+        });
+    }
+
+    private java.util.List<Path> scanSavesDatapacks(Path dir) {
         java.util.List<Path> packs = new java.util.ArrayList<>();
         if (Files.isDirectory(dir)) {
             try (var stream = Files.list(dir)) {
@@ -3367,32 +3507,7 @@ public class PageInstanceSetup implements Page {
             } catch (Exception ignored) {
             }
         }
-        header(page, "存档数据包", Lang.tf("共 %d 个数据包。", packs.size()));
-        HBox actions = new HBox(10);
-        actions.getChildren().addAll(
-                Ui.button("打开存档文件夹", Ui.BTN_NORMAL, () -> openFolder(instanceRoot().resolve("saves").toString())),
-                Ui.button("刷新", Ui.BTN_NORMAL, () -> win.refreshRightWithLoading()));
-        page.getChildren().add(actions);
-        VBox.setMargin(page.getChildren().get(page.getChildren().size() - 1), new Insets(0, 0, 12, 0));
-        Ui.Card card = addCard(page, "数据包列表");
-        if (packs.isEmpty()) {
-            card.add(Ui.label("还没有数据包。把数据包放到存档的 datapacks 文件夹中即可。", 12.5, Theme.gray2));
-        } else {
-            int[] pageSize = {pageSize("UiPageSizeDatapacks", 20)};
-            int[] pageNo = {0};
-            VBox rows = new VBox(0);
-            ComboBox<String> sizeBox = Ui.pageSizeBox(pageSize[0]);
-            sizeBox.setOnAction(e -> {
-                pageSize[0] = Integer.parseInt(sizeBox.getValue());
-                data.set("UiPageSizeDatapacks", pageSize[0]);
-                pageNo[0] = 0;
-                renderDatapacks(packs, pageNo, pageSize, rows);
-            });
-            HBox sizeRow = new HBox(6, Ui.label("每页", 11.5, Theme.gray2), sizeBox);
-            card.add(sizeRow);
-            card.add(rows);
-            renderDatapacks(packs, pageNo, pageSize, rows);
-        }
+        return packs;
     }
 
     private void renderDatapacks(List<Path> packs, int[] pageNo, int[] pageSize, VBox rows) {

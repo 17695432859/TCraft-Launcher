@@ -235,7 +235,8 @@ public final class CurseForge {
         for (int attempt = 0; attempt < 3; attempt++) {
             for (String candidate : Mirrors.apiCandidates(url)) {
                 try {
-                    return Http.getOnce(candidate, headers(candidate, key), candidate.equals(url) ? 4 : 10);
+                    return Http.getOnce(candidate, headers(candidate, key), candidate.equals(url) ? 4 : 10,
+                            1L * 1024 * 1024);
                 } catch (IOException e) {
                     last = e;
                 }
@@ -250,7 +251,7 @@ public final class CurseForge {
             }
         }
         if (last != null) throw last;
-        return Http.get(url, headers(url, key));
+        throw new IOException("资源接口请求失败");
     }
 
     // API Key 只发给 CurseForge 官方域 镜像不接触个人凭据

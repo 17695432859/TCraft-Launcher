@@ -34,12 +34,12 @@ public final class RemoteImages {
     }
 
     private static final long RETRY_AFTER_MS = 8_000;
-    private static final int MEMORY_LIMIT = 256;
-    private static final long CACHE_BUDGET_BYTES = 8L * 1024 * 1024;
-    private static final long CACHE_TARGET_BYTES = 6L * 1024 * 1024;
-    private static final int IDLE_LIMIT = 128;
-    private static final long IDLE_BUDGET_BYTES = 4L * 1024 * 1024;
-    private static final int MAX_DECODE_PX = 192;
+    private static final int MEMORY_LIMIT = 96;
+    private static final long CACHE_BUDGET_BYTES = 3L * 1024 * 1024;
+    private static final long CACHE_TARGET_BYTES = 2L * 1024 * 1024;
+    private static final int IDLE_LIMIT = 48;
+    private static final long IDLE_BUDGET_BYTES = 1536L * 1024;
+    private static final int MAX_DECODE_PX = 96;
     private static long cacheBytes;
 
     public static Image cached(String url, double size) {

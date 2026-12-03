@@ -219,7 +219,7 @@ public final class MainWindow {
         double initialW = initialWindowWidth();
         double initialH = initialWindowHeight();
         Scene scene = new Scene(root, initialW, initialH,
-                transparentWindow ? Color.TRANSPARENT : Color.web("#F5F5F5"));
+                transparentWindow ? Color.TRANSPARENT : Color.web("#1b1f26"));
         if (Theme.css() != null) scene.getStylesheets().add(Theme.css().toExternalForm());
         long tScene = System.nanoTime();
         scene.widthProperty().addListener((o, a, b) -> {
@@ -2036,6 +2036,9 @@ public final class MainWindow {
             hidePage(rightPendingHide);
             rightPendingHide = null;
         }
+        // 旧页面立刻停掉后台扫描/请求，避免转场期间继续改旧树。
+        hidePage(oldPage);
+        rightPendingHide = null;
         final int token = ++rightRefreshToken;
         if (!animate || !animationsOn()) {
             applyRight(oldPage, page, right);
@@ -2081,8 +2084,6 @@ public final class MainWindow {
             }
             old.setCache(false);
             old.setCacheHint(javafx.scene.CacheHint.DEFAULT);
-            hidePage(oldPage);
-            rightPendingHide = null;
             currentPage = page;
             lastHiddenPage = null;
             rightHost.getChildren().setAll(right);
@@ -2110,7 +2111,7 @@ public final class MainWindow {
             }
             rightRefreshAnim = null;
         });
-        rightPendingHide = oldPage;
+        rightPendingHide = null;
         rightRefreshAnim = cross;
         cross.play();
     }
@@ -2591,7 +2592,7 @@ public final class MainWindow {
     }
 
     private boolean animationsOn() {
-        return data.getInt("UiAnimSpeed", 100) > 0;
+        return !Performance.lowEnd() && data.getInt("UiAnimSpeed", 100) > 0;
     }
 
     private void applyNav(String key) {
@@ -2714,6 +2715,22 @@ public final class MainWindow {
 
     public void playIntro() {
         if (!introPrepared) return;
+        if (Performance.lowEnd()) {
+            // 软件渲染下整窗缩放/旋转会触发全屏重绘，直接落到最终状态。
+            frame.setTranslateY(0);
+            frame.setRotate(0);
+            frame.setScaleX(1);
+            frame.setScaleY(1);
+            root.setOpacity(baseOpacity);
+            if (titleLogoNode != null) titleLogoNode.setOpacity(1);
+            introRunning = false;
+            introPrepared = false;
+            if (pendingAccentRebuild && !closing) {
+                pendingAccentRebuild = false;
+                rebuildUi();
+            }
+            return;
+        }
         Timeline move = new Timeline(
                 new KeyFrame(Duration.ZERO, new KeyValue(frame.translateYProperty(), 50),
                         new KeyValue(frame.rotateProperty(), -6),

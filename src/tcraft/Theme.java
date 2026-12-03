@@ -1084,8 +1084,10 @@ public final class Theme {
 
     private static final java.util.Map<ShadowKey, DropShadow> SHADOWS =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private static final DropShadow NO_SHADOW = new DropShadow(0, 0, 0, Color.TRANSPARENT);
 
     public static DropShadow shadow(double radius, double offsetY, double opacity, Color color) {
+        if (Performance.lowEnd()) return NO_SHADOW;
         ShadowKey key = new ShadowKey(radius, offsetY, opacity,
                 (int) (color.getRed() * 255) << 16
                         | (int) (color.getGreen() * 255) << 8

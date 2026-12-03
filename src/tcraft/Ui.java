@@ -254,7 +254,7 @@ public final class Ui {
             // DropShadow 无 opacity 用 alpha；只在悬停时挂效果，避免每张卡常驻渲染面
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
                 hovered = true;
-                setEffect(glow);
+                if (!Performance.lowEnd()) setEffect(glow);
                 animateGlow(true);
                 titleLabel.setTextFill(Theme.accentDark);
             });
@@ -2063,6 +2063,7 @@ public final class Ui {
             content.setAlignment(Pos.CENTER_LEFT);
             getChildren().add(content);
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
+                if (Performance.lowEnd()) return;
                 setEffect(glow);
                 if (glowOn == null) {
                     glowOn = new Timeline(new KeyFrame(Duration.millis(160),

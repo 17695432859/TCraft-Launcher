@@ -382,16 +382,20 @@ public final class ZhEngineInstaller {
                     }
                 }
                 if (last != null) throw last;
+                // 先关弹窗，词库索引放到后台建，避免“已就绪”提示后整窗卡住
                 Platform.runLater(() -> {
                     busy = false;
-                    ZhEngine.reload();
                     win.setModalCloseHook(null);
                     win.closeModal();
                     win.toast(Lang.t("中文引擎已就绪"),
+                            Lang.t("正在后台建立词库索引…"), 1);
+                });
+                ZhEngine.reloadAsync(() -> Platform.runLater(() -> {
+                    win.toast(Lang.t("中文引擎已加载"),
                             "v" + m.version + " · " + Lang.tf("%d 个词条 · %d 个项目",
                                     ZhEngine.termCount(), ZhEngine.projectCount()), 1);
                     if (onInstalled != null) onInstalled.run();
-                });
+                }));
             } catch (Exception e) {
                 try {
                     Files.deleteIfExists(part);

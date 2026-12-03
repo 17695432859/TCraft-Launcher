@@ -363,11 +363,11 @@ public final class Resources {
 
     // launcher JVM: small heap, Serial GC, reduced JIT; game args unaffected
     private static final String[] LAUNCHER_JVM_OPTIONS = {
-            "-Xms8m",
-            "-Xmx28m",
+            "-Xms16m",
+            "-Xmx96m",
             "-XX:MaxMetaspaceSize=40m",
             "-XX:ReservedCodeCacheSize=10m",
-            "-XX:MaxDirectMemorySize=12m",
+            "-XX:MaxDirectMemorySize=16m",
             "-XX:+UseSerialGC",
             "-XX:TieredStopAtLevel=1",
             "-XX:CICompilerCount=2",
