@@ -3,6 +3,7 @@ package tcraft;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.*;
@@ -197,12 +198,22 @@ public class PageOther implements Page {
         Label en = Ui.label("NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.\n非 MINECRAFT 官方产品。未经 MOJANG 或 MICROSOFT 批准，也不与 MOJANG 或 MICROSOFT 关联。", 12.5, Theme.text);
         en.setWrapText(true);
         en.setStyle("-fx-font-weight: bold;");
-        Label copy = paragraph("Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作权和商标权，均归 Mojang Synergies AB 与 Microsoft 所有，本启动器不主张任何权利，也不将 Minecraft 名称用作自身的主标题或标识。\n\nTCraft Launcher（简称 TCL）由 TCraft 团队独立开发与维护，与 Mojang Studios、Microsoft、网易（Minecraft 中国代理）均无隶属、赞助、授权、合作或背书关系，也未获其审查或认可。\n\n本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版、绕过正版验证或规避付费的功能；游戏本体与更新始终来自官方渠道。TCL 不运营也不代理任何 Minecraft 服务器，联机功能只负责把你已连接的设备互相连通。\n\n使用本启动器即表示：你已通过官方渠道购买 Minecraft: Java Edition 并持有有效账户，已阅读并同意《Minecraft 最终用户许可协议》（EULA）与《Minecraft 使用准则》；未成年人须取得监护人同意。使用本软件的风险由你自行承担。\n\n本启动器完全免费，不出售、不租赁、不设付费解锁，也不将 Minecraft 品牌用于商业推广。任何以 TCL 名义收费的行为均与本团队无关，也不能作为获得 Minecraft 的途径。");
-        Label resp = paragraph("开发者、发布者与责任方均为 TCraft 团队。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n侵权投诉、合规问题与功能反馈：TCraft Launcher 启动器交流群（群号 1131373915，https://qm.qq.com/q/UONlv4VgwE）（本项目唯一对外渠道）。涉及 Minecraft 品牌的投诉，也可通过 https://help.minecraft.net/ 联系 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用准则：https://www.minecraft.net/usage-guidelines\n本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。");
+        Label copy = paragraph("Minecraft、Minecraft 徽标及相关名称、品牌、图像与音效的著作权和商标权，均归 Mojang Synergies AB 与 Microsoft 所有，本启动器不主张任何权利，也不将 Minecraft 名称用作自身的主标题或标识。\n\nTCraft Launcher（简称 TCL）由个人开发者 Damian2012 独立开发与维护，与 Mojang Studios、Microsoft、网易（Minecraft 中国代理）均无隶属、赞助、授权、合作或背书关系，也未获其审查或认可。\n\n本启动器不包含、不分发 Minecraft 游戏本体或任何游戏文件，不提供破解、盗版、绕过正版验证或规避付费的功能；游戏本体与更新始终来自官方渠道。TCL 不运营也不代理任何 Minecraft 服务器，联机功能只负责把你已连接的设备互相连通。\n\n使用本启动器前，请确认：你已通过官方渠道购买 Minecraft: Java Edition 并持有有效账户，已阅读并同意《Minecraft 最终用户许可协议》（EULA）与《Minecraft 使用准则》；未成年人须取得监护人同意。首次启动时还需阅读并同意本启动器的《用户协议》与《隐私政策》。使用本软件的风险由你自行承担。\n\n本启动器完全免费，不出售、不租赁、不设付费解锁，也不将 Minecraft 品牌用于商业推广。任何以 TCL 名义收费的行为均与本人无关，也不能作为获得 Minecraft 的途径。");
+        Label resp = paragraph("开发者、发布者与责任方均为个人开发者 Damian2012。本软件按「现状」提供，不对使用或无法使用本软件造成的直接、间接损失承担责任；对存档、配置等文件的操作请自行备份。\n\n侵权投诉、合规问题与功能反馈：orange38665@qq.com；GitHub Issues（https://github.com/Damianjiang/TCraft-Launcher/issues）。涉及 Minecraft 品牌的投诉，也可通过 https://help.minecraft.net/ 联系 Mojang。\n\nMinecraft EULA：https://www.minecraft.net/eula\nMinecraft 使用准则：https://www.minecraft.net/usage-guidelines\n本启动器使用了 Lucide 图标库（ISC 协议）等开源组件，相关权利归各自作者所有。");
         legal.add(en, copy, resp);
         legal.setCollapsed(true);
         VBox.setMargin(legal, new Insets(0, 0, 15, 0));
         page.getChildren().add(legal);
+
+        Ui.Card legalLinks = Ui.card("法律与隐私");
+        legalLinks.add(paragraph("使用本启动器前，请阅读并同意以下文档："));
+        HBox links = new HBox(16,
+                legalLink("用户协议", Legal.TERMS_URL),
+                legalLink("隐私政策", Legal.PRIVACY_URL));
+        links.setAlignment(Pos.CENTER_LEFT);
+        legalLinks.add(links);
+        VBox.setMargin(legalLinks, new Insets(0, 0, 15, 0));
+        page.getChildren().add(legalLinks);
 
         Ui.Card about = Ui.card("关于");
         about.add(paragraph("TCraft Launcher 是用 JavaFX 写的开源 Minecraft 启动器，支持微软正版登录、EasyTier 联机，以及游戏、Mod、整合包与资源包的下载管理。"));
@@ -269,6 +280,15 @@ public class PageOther implements Page {
         row.setAlignment(Pos.CENTER_LEFT);
         VBox.setMargin(row, new Insets(12, 0, 0, 0));
         return row;
+    }
+
+    private Hyperlink legalLink(String text, String url) {
+        Hyperlink link = new Hyperlink(Lang.t(text));
+        link.setFont(Theme.font(13.5));
+        link.setTextFill(Theme.accentDark);
+        link.setStyle("-fx-padding: 0; -fx-border-color: transparent; -fx-underline: true;");
+        link.setOnAction(e -> openUrl(url));
+        return link;
     }
 
     private Label paragraph(String text) {
@@ -537,8 +557,13 @@ public class PageOther implements Page {
         if (installed) {
             actions.getChildren().add(Ui.button("删除本地引擎", Ui.BTN_RED, () -> Dialogs.confirm(win,
                     "删除本地引擎", "删除后中文搜索将不可用，可随时重新下载。", () -> {
-                        ZhEngine.uninstall();
-                        win.toast("已删除本地引擎", "", 1);
+                        if (ZhEngine.uninstall()) {
+                            PageDownload.clearAllResourceCache();
+                            ZhEngineInstaller.resetPrompt();
+                            win.toast("已删除本地引擎", "", 1);
+                        } else {
+                            win.toast("删除失败", "请关闭占用引擎文件的程序后重试", 2);
+                        }
                         win.refreshRight(false);
                     }, true)));
         }
@@ -650,7 +675,7 @@ public class PageOther implements Page {
 
     private void openUrl(String url) {
         try {
-            Shell.openUrl(url);
+            if (!Shell.openUrl(url)) win.toast("无法打开链接", url, 3);
         } catch (Exception e) {
             win.toast("无法打开链接", url, 3);
         }

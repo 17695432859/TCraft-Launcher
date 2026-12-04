@@ -424,7 +424,7 @@ public final class Data {
             } else {
                 stock = Paths.get(System.getProperty("user.home"), ".minecraft");
             }
-            return p.equals(stock.toAbsolutePath().normalize());
+            return samePath(p, stock);
         } catch (Exception e) {
             return false;
         }
@@ -438,10 +438,13 @@ public final class Data {
         if (os.contains("windows") && System.getenv("APPDATA") != null) {
             return Paths.get(System.getenv("APPDATA"), ".minecraft");
         }
-        if (System.getenv("XDG_DATA_HOME") != null) {
-            return Paths.get(System.getenv("XDG_DATA_HOME"), "minecraft");
+        Path vanilla = Paths.get(System.getProperty("user.home"), ".minecraft");
+        if (Files.isDirectory(vanilla)) return vanilla;
+        String xdg = System.getenv("XDG_DATA_HOME");
+        if (xdg != null && !xdg.isBlank()) {
+            return Paths.get(xdg, "minecraft");
         }
-        return Paths.get(System.getProperty("user.home"), ".minecraft");
+        return vanilla;
     }
 
     private static Path portableGameDir() {
@@ -565,16 +568,19 @@ public final class Data {
         }
     }
 
-    private static boolean samePath(Path left, Path right) {
+    static boolean samePath(Path left, Path right) {
         if (left == null || right == null) return false;
+        try {
+            if (Files.exists(left) && Files.exists(right) && Files.isSameFile(left, right)) return true;
+        } catch (Exception ignored) {
+        }
         String a = left.toAbsolutePath().normalize().toString();
         String b = right.toAbsolutePath().normalize().toString();
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
-        return os.contains("windows") || os.contains("mac") || os.contains("darwin")
-                ? a.equalsIgnoreCase(b) : a.equals(b);
+        return os.contains("windows") ? a.equalsIgnoreCase(b) : a.equals(b);
     }
 
-    private static boolean samePath(String left, String right) {
+    static boolean samePath(String left, String right) {
         if (left == null || left.isBlank() || right == null || right.isBlank()) return false;
         try {
             return samePath(Paths.get(left), Paths.get(right));

@@ -12,17 +12,17 @@ public final class Storage {
         this.host = host;
     }
 
-    /// Reads a string value.
+    /// Returns the stored string, or `defaultValue` when the key is absent.
     public String get(String key, String defaultValue) {
         return host.storageGet(key, defaultValue);
     }
 
-    /// Reads a string value, returning an empty string when missing.
+    /// Returns the stored string, or an empty string when the key is absent.
     public String get(String key) {
         return host.storageGet(key, "");
     }
 
-    /// Reads an integer value.
+    /// Parses the stored value; returns `defaultValue` when absent or malformed.
     public int getInt(String key, int defaultValue) {
         try {
             return Integer.parseInt(host.storageGet(key, String.valueOf(defaultValue)));
@@ -31,7 +31,7 @@ public final class Storage {
         }
     }
 
-    /// Reads a long value.
+    /// Parses the stored value; returns `defaultValue` when absent or malformed.
     public long getLong(String key, long defaultValue) {
         try {
             return Long.parseLong(host.storageGet(key, String.valueOf(defaultValue)));
@@ -40,7 +40,7 @@ public final class Storage {
         }
     }
 
-    /// Reads a double value.
+    /// Parses the stored value; returns `defaultValue` when absent or malformed.
     public double getDouble(String key, double defaultValue) {
         try {
             return Double.parseDouble(host.storageGet(key, String.valueOf(defaultValue)));
@@ -49,12 +49,16 @@ public final class Storage {
         }
     }
 
-    /// Reads a boolean value.
+    /// Returns true only when the stored text equals `true`, ignoring case.
+    ///
+    /// A missing key supplies `defaultValue`; other unparsable text becomes false.
     public boolean getBool(String key, boolean defaultValue) {
         return Boolean.parseBoolean(host.storageGet(key, String.valueOf(defaultValue)));
     }
 
-    /// Writes a value to memory; call `save` to persist it immediately.
+    /// Stores the string form of `value`; `null` becomes an empty string.
+    ///
+    /// The change stays in memory until `save` is called.
     public void set(String key, Object value) {
         host.storageSet(key, value == null ? "" : String.valueOf(value));
     }

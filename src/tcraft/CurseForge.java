@@ -23,7 +23,10 @@ public final class CurseForge {
     }
 
     public static String apiKey() {
-        return Data.get().get("SystemCurseKey", "").trim();
+        String own = Data.get().get("SystemCurseKey", "").trim();
+        if (!own.isEmpty()) return own;
+        String built = Build.CURSEFORGE_KEY;
+        return built == null ? "" : built.trim();
     }
 
     private static String base() {
@@ -231,17 +234,27 @@ public final class CurseForge {
 
     private static String get(String url, String key) throws IOException {
         IOException last = null;
-        // public mirror sometimes returns 500 on first cold request; retry briefly
-        for (int attempt = 0; attempt < 3; attempt++) {
-            for (String candidate : Mirrors.apiCandidates(url)) {
+        boolean keyed = key != null && !key.isEmpty();
+        // 官方接口有 Key 时 4 秒足够；公共镜像冷请求曾要 20 秒，重试两次并给每次 12 秒。
+        int attempts = 2;
+        int mirrorTimeout = 12;
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            java.util.List<String> candidates = Mirrors.apiCandidates(url);
+            if (keyed) {
+                // 有 Key 时官方接口优先，镜像只作兜底；不能先等 20 秒镜像。
+                candidates.remove(url);
+                candidates.add(0, url);
+            }
+            for (String candidate : candidates) {
                 try {
-                    return Http.getOnce(candidate, headers(candidate, key), candidate.equals(url) ? 4 : 10,
+                    return Http.getOnce(candidate, headers(candidate, key),
+                            candidate.equals(url) ? 4 : (keyed ? 10 : mirrorTimeout),
                             1L * 1024 * 1024);
                 } catch (IOException e) {
                     last = e;
                 }
             }
-            if (attempt < 2) {
+            if (attempt + 1 < attempts) {
                 try {
                     Thread.sleep(300L * (attempt + 1));
                 } catch (InterruptedException e) {

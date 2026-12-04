@@ -2,12 +2,11 @@ package tcraft;
 
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -106,40 +105,6 @@ public final class ZhEngine {
                 && (Files.isRegularFile(metaFile()) || Files.isRegularFile(dir().resolve("version.txt")));
     }
 
-    /**
-     * 新版内置一份引擎；首次运行或更新覆盖后自动铺到用户目录。
-     * 老版本目录里已有词库时不覆盖，保留用户手动更新的版本。
-     */
-    public static void ensureBundled() {
-        try {
-            Path dir = dir();
-            Files.createDirectories(dir);
-            Path data = dataFile();
-            if (!Files.isRegularFile(data)) {
-                try (InputStream in = ZhEngine.class.getResourceAsStream("/engine/" + DATA_FILE)) {
-                    if (in != null) Files.copy(in, data, StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
-            Path versionFile = dir.resolve("version.txt");
-            if (!Files.isRegularFile(versionFile)) {
-                try (InputStream in = ZhEngine.class.getResourceAsStream("/engine/version.txt")) {
-                    if (in != null) Files.copy(in, versionFile, StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
-            if (Files.isRegularFile(data) && !Files.isRegularFile(metaFile())) {
-                if (Files.isRegularFile(versionFile)) {
-                    Files.copy(versionFile, metaFile(), StandardCopyOption.REPLACE_EXISTING);
-                } else {
-                    try (InputStream in = ZhEngine.class.getResourceAsStream("/engine/version.txt")) {
-                        if (in != null) Files.copy(in, metaFile(), StandardCopyOption.REPLACE_EXISTING);
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-            // 引擎是增强功能，失败时仍可正常使用启动器
-        }
-    }
-
     public static int version() {
         if (version > 0) return version;
         Properties p = readMeta();
@@ -162,12 +127,6 @@ public final class ZhEngine {
             p.load(r);
         } catch (Exception ignored) {
         }
-        if (p.isEmpty()) {
-            try (InputStream in = ZhEngine.class.getResourceAsStream("/engine/version.txt")) {
-                if (in != null) p.load(new InputStreamReader(in, StandardCharsets.UTF_8));
-            } catch (Exception ignored) {
-            }
-        }
         return p;
     }
 
@@ -182,8 +141,14 @@ public final class ZhEngine {
     }
 
     public static void reload() {
+        clearState();
+        loadIfNeeded();
+    }
+
+    private static void clearState() {
         synchronized (LOCK) {
             loaded = false;
+            warming = false;
             version = 0;
             TERMS.clear();
             NAMES.clear();
@@ -194,7 +159,6 @@ public final class ZhEngine {
             T2S.clear();
             maxKey = 1;
         }
-        loadIfNeeded();
     }
 
     // 引擎文件解压/建索引会占用一段时间，绝不能放在 JavaFX 线程上做
@@ -518,14 +482,28 @@ public final class ZhEngine {
         return p == null ? "" : p.zh;
     }
 
-    public static void uninstall() {
+    public static boolean uninstall() {
+        boolean ok = true;
         try {
             Files.deleteIfExists(dataFile());
             Files.deleteIfExists(metaFile());
+            Files.deleteIfExists(dir().resolve("version.txt"));
+            if (Files.isDirectory(dir())) {
+                try (DirectoryStream<Path> parts = Files.newDirectoryStream(dir(), "*.part")) {
+                    for (Path part : parts) {
+                        Files.deleteIfExists(part);
+                    }
+                }
+                try (DirectoryStream<Path> rest = Files.newDirectoryStream(dir())) {
+                    if (!rest.iterator().hasNext()) Files.deleteIfExists(dir());
+                }
+            }
         } catch (IOException e) {
+            ok = false;
             log("中文引擎删除失败：" + Log.describe(e));
         }
         reload();
+        return ok;
     }
 
     private static void log(String message) {

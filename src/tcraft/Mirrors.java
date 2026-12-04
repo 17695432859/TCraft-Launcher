@@ -33,6 +33,8 @@ public final class Mirrors {
         String mirrored = api(url);
         if (mirrored != null && !mirrored.equals(url)) out.add(mirrored);
         if (url != null && !url.equals(mirrored)) out.add(url);
+        // 无 Key 时 base() 已经是镜像地址，api() 不会再改写；候选不能为空。
+        if (out.isEmpty() && url != null) out.add(url);
         return out;
     }
 
@@ -63,6 +65,11 @@ public final class Mirrors {
         if (mirrored != null && !mirrored.equals(url)) out.add(mirrored);
         if (url != null && !url.equals(mirrored)) out.add(url);
         return out;
+    }
+
+    public static List<String> files(String url) {
+        // CurseForge 文件与图片在同一个镜像域下，复用同一套地址改写
+        return images(url);
     }
 
     private static String image(String url) {

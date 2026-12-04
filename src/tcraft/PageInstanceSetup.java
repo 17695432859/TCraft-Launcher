@@ -3560,8 +3560,9 @@ public class PageInstanceSetup implements Page {
                 java.util.zip.ZipEntry e;
                 while ((e = zip.getNextEntry()) != null) {
                     if (e.isDirectory()) continue;
-                    if (e.getName().equals("modrinth.index.json") || e.getName().equals("manifest.json")) {
-                        entries.put(e.getName(), Io.read(zip, PACK_JSON_MAX));
+                    String entryName = e.getName().replace('\\', '/');
+                    if (entryName.equals("modrinth.index.json") || entryName.equals("manifest.json")) {
+                        entries.put(entryName, Io.read(zip, PACK_JSON_MAX));
                     }
                     if (entries.size() == 2) break;
                 }
@@ -4871,16 +4872,33 @@ public class PageInstanceSetup implements Page {
 
     private void packLauncherFiles(Path payloadRoot) throws Exception {
         Path base = Resources.appDir();
-        for (String script : new String[]{"TCraftLauncher.bat", "TCraftLauncher-debug.bat",
-                "TCraftLauncher.sh", "TCraftLauncher.command"}) {
-            Path src = base.resolve(script);
-            if (Files.isRegularFile(src)) {
-                Files.copy(src, payloadRoot.resolve(script),
+        // 发布包使用带版本号的文件名；另复制短名，用户可直接双击
+        Path script = Resources.launchTarget();
+        Path self = Resources.jar();
+        if (script != null && Files.isRegularFile(script)) {
+            String lower = script.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+            String target = lower.endsWith(".exe") ? "TCraftLauncher.exe"
+                    : lower.endsWith(".bat") ? "TCraftLauncher.bat"
+                    : lower.endsWith(".command") ? "TCraftLauncher.command"
+                    : "TCraftLauncher.sh";
+            Path dst = payloadRoot.resolve(target);
+            Files.copy(script, dst, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (!Shell.windows()) dst.toFile().setExecutable(true);
+            if (lower.endsWith(".bat")) {
+                // 批处理外壳通常只负责转调 jar，单独复制会缺运行体
+                Path jar = Resources.jar();
+                if (jar != null && Files.isRegularFile(jar) && !jar.equals(script)
+                        && jar.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".jar")) {
+                    Files.copy(jar, payloadRoot.resolve("TCraftLauncher.jar"),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } else if (self != null && Files.isRegularFile(self) && !self.equals(script)
+                    && self.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".jar")) {
+                // 瘦外壳旁边补一份 jar，避免导出包缺运行体
+                Files.copy(self, payloadRoot.resolve("TCraftLauncher.jar"),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
-        }
-        Path self = Resources.jar();
-        if (self != null && Files.isRegularFile(self)) {
+        } else if (self != null && Files.isRegularFile(self)) {
             String name = self.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
             String target = name.endsWith(".exe") ? "TCraftLauncher.exe" : "TCraftLauncher.jar";
             Files.copy(self, payloadRoot.resolve(target), java.nio.file.StandardCopyOption.REPLACE_EXISTING);

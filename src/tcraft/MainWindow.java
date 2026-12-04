@@ -266,7 +266,7 @@ public final class MainWindow {
         installResize(scene);
         installDropTarget(scene);
         scene.addEventFilter(KeyEvent.KEY_PRESSED, e -> {
-            if (e.isControlDown() && e.getCode() == KeyCode.K) {
+            if (e.isShortcutDown() && e.getCode() == KeyCode.K) {
                 showGlobalSearch();
                 e.consume();
             } else if (e.getCode() == KeyCode.ESCAPE) {
@@ -1343,6 +1343,7 @@ public final class MainWindow {
 
         HBox right = new HBox(4);
         right.setMinWidth(0);
+        right.setMaxWidth(Region.USE_PREF_SIZE);
         right.setAlignment(Pos.CENTER_RIGHT);
         right.setPadding(new Insets(0, 12, 0, 0));
         right.setPickOnBounds(false);
@@ -1376,7 +1377,16 @@ public final class MainWindow {
         titleInner.setOpacity(0);
         StackPane backBtn = Ui.iconButtonWhite("arrow-left", 28, 17, "返回", this::pageBack);
         titleInnerLabel = Ui.label("", 15, Theme.accentPale3);
+        titleInnerLabel.setMinWidth(0);
+        titleInnerLabel.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+        titleInnerLabel.setEllipsisString("…");
         titleInner.getChildren().addAll(backBtn, titleInnerLabel);
+        titleInner.maxWidthProperty().bind(bar.widthProperty()
+                .subtract(right.widthProperty())
+                .subtract(52));
+        titleInnerLabel.maxWidthProperty().bind(titleInner.maxWidthProperty()
+                .subtract(backBtn.widthProperty())
+                .subtract(28));
 
         leftGroup = left;
         titleLeftBox = left;
@@ -2308,8 +2318,8 @@ public final class MainWindow {
         rightHost.getChildren().clear();
         if (left != null) leftHost.getChildren().add(left);
         if (right != null) rightHost.getChildren().add(right);
-        Lang.localize(left);
-        Lang.localize(right);
+        LangFx.localize(left);
+        LangFx.localize(right);
         curLeft = left;
         curRight = right;
         pageLeftWidth = fitLeftWidth(left, pageLeftWidth);
@@ -2629,8 +2639,7 @@ public final class MainWindow {
             case "resourceDetail": {
                 ResourceInfo ri = pendingResource;
                 if (ri == null || ri.name == null || ri.name.isEmpty()) return "资源详情";
-                return ri.slug == null || ri.slug.isEmpty() || ri.slug.equals(ri.name)
-                        ? ri.name : ri.name + "(" + ri.slug + ")";
+                return ri.name;
             }
             default:
                 return null;
@@ -3267,7 +3276,7 @@ public final class MainWindow {
             });
         }
         modalHost.getChildren().setAll(card);
-        Lang.localize(card);
+        LangFx.localize(card);
         StackPane.setAlignment(card, Pos.CENTER);
         modalLayer.setVisible(true);
         modalLayer.setOpacity(1);

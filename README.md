@@ -8,13 +8,15 @@
 
 开源的 Minecraft Java 版启动器。绿色单文件，无捆绑、不上报数据；支持微软登录、EasyTier 联机、整合包与 Mod 下载，兼容 Windows / macOS / Linux。
 
+> 个人开发者：**Damian2012** · 联系邮箱：orange38665@qq.com
+
 [![Release](https://img.shields.io/github/v/release/Damianjiang/TCraft-Launcher?style=flat-square&color=f2b632)](https://github.com/Damianjiang/TCraft-Launcher/releases)
 [![Downloads](https://img.shields.io/github/downloads/Damianjiang/TCraft-Launcher/total?style=flat-square&color=5eead4)](https://github.com/Damianjiang/TCraft-Launcher/releases)
 [![License](https://img.shields.io/github/license/Damianjiang/TCraft-Launcher?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square)](https://github.com/Damianjiang/TCraft-Launcher/releases)
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?style=flat-square)](https://learn.microsoft.com/java/openjdk/download#openjdk-17)
 
-[下载最新版](https://github.com/Damianjiang/TCraft-Launcher/releases/latest) · [官网](https://tcraft.pages.dev) · [反馈问题](https://github.com/Damianjiang/TCraft-Launcher/issues) · [QQ 群](https://qm.qq.com/q/UONlv4VgwE)（1131373915）
+[下载最新版](https://github.com/Damianjiang/TCraft-Launcher/releases/latest) · [官网](https://tcraft.pages.dev) · [反馈问题](https://github.com/Damianjiang/TCraft-Launcher/issues) · [邮箱](mailto:orange38665@qq.com) · [QQ 群](https://qm.qq.com/q/UONlv4VgwE)（1131373915）
 
 <img src="website/assets/screenshots/01-home.jpg" width="820" alt="TCraft Launcher 主页">
 
@@ -118,3 +120,8 @@ npm run docs:build
 ## 许可
 
 [MIT License](LICENSE)。
+
+## 法律
+
+- [用户协议](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html)
+- [隐私政策](https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html)

@@ -69,6 +69,19 @@ public final class Shell {
 
     public static java.nio.file.Path desktopDir() {
         String home = System.getProperty("user.home", "");
+        if (windows()) {
+            // OneDrive / 企业策略可能重定向桌面
+            for (String env : new String[]{"OneDrive", "OneDriveCommercial"}) {
+                String value = System.getenv(env);
+                if (value == null || value.isBlank()) continue;
+                java.nio.file.Path p = java.nio.file.Paths.get(value, "Desktop");
+                if (java.nio.file.Files.isDirectory(p)) return p;
+            }
+            java.nio.file.Path plain = java.nio.file.Paths.get(home, "Desktop");
+            if (java.nio.file.Files.isDirectory(plain)) return plain;
+            java.nio.file.Path localized = java.nio.file.Paths.get(home, "桌面");
+            if (java.nio.file.Files.isDirectory(localized)) return localized;
+        }
         if (isLinux()) {
             try {
                 String cfgHome = System.getenv("XDG_CONFIG_HOME");
@@ -80,7 +93,7 @@ public final class Shell {
                     for (String line : java.nio.file.Files.readAllLines(cfg)) {
                         if (!line.startsWith("XDG_DESKTOP_DIR=")) continue;
                         String value = line.substring("XDG_DESKTOP_DIR=".length()).replace("\"", "").trim();
-                        value = value.replace("$HOME", home);
+                        value = value.replace("${HOME}", home).replace("$HOME", home);
                         if (!value.isEmpty()) {
                             java.nio.file.Path p = java.nio.file.Paths.get(value);
                             return p.isAbsolute() ? p : java.nio.file.Paths.get(home, value);

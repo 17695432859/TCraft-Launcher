@@ -176,13 +176,22 @@ public final class Resources {
         boolean arm64 = arch.contains("aarch64") || arch.contains("arm64");
         boolean arm32 = arch.contains("arm") && !arm64;
         boolean x86 = arch.equals("x86") || arch.equals("i386") || arch.equals("i686") || arch.equals("ia32");
-        if (os.contains("windows")) return arm64 ? "win-arm64" : arm32 ? "win-arm" : x86 ? "win-x86" : "win";
-        if (os.contains("mac") || os.contains("darwin")) return arm64 ? "mac-aarch64" : "mac";
+        boolean x86_64 = arch.equals("amd64") || arch.equals("x86_64") || arch.equals("x64");
+        if (os.contains("windows")) {
+            if (arm64) return "win-arm64";
+            if (arm32) return "win-arm";
+            if (x86) return "win-x86";
+            return x86_64 ? "win" : "unsupported";
+        }
+        if (os.contains("mac") || os.contains("darwin")) {
+            if (arm64) return "mac-aarch64";
+            return x86 || x86_64 ? "mac" : "unsupported";
+        }
         if (!os.contains("linux")) return "unsupported";
         if (arm32) return "linux-arm";
         if (arm64) return "linux-aarch64";
         if (x86) return "linux-x86";
-        return "linux";
+        return x86_64 ? "linux" : "unsupported";
     }
 
     public static Path jar() {
@@ -341,15 +350,52 @@ public final class Resources {
 
     public static Path launchTarget() {
         Path dir = appDir();
-        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
-        String[] names = os.contains("windows")
+        boolean win = Shell.windows();
+        boolean mac = Shell.mac();
+        String[] fixed = win
                 ? new String[]{"TCraftLauncher.exe", "TCraftLauncher.bat"}
-                : new String[]{"TCraftLauncher.sh", "TCraftLauncher.command"};
-        for (String n : names) {
+                : mac
+                ? new String[]{"TCraftLauncher.command", "TCraftLauncher.sh"}
+                : new String[]{"TCraftLauncher.sh"};
+        for (String n : fixed) {
             Path p = dir.resolve(n);
             if (Files.isRegularFile(p)) return p;
         }
+        // 发布包文件名带版本号；短名不存在时按平台找最新的带版本外壳
+        try (java.nio.file.DirectoryStream<Path> stream =
+                     Files.newDirectoryStream(dir, "TCraftLauncher*")) {
+            java.util.List<Path> candidates = new ArrayList<>();
+            for (Path p : stream) {
+                if (!Files.isRegularFile(p)) continue;
+                if (launcherName(p.getFileName().toString(), win, mac)) candidates.add(p);
+            }
+            candidates.sort((a, b) -> {
+                long ta = lastModified(a);
+                long tb = lastModified(b);
+                if (ta != tb) return Long.compare(tb, ta);
+                return b.getFileName().toString().compareToIgnoreCase(a.getFileName().toString());
+            });
+            if (!candidates.isEmpty()) return candidates.get(0);
+        } catch (Exception ignored) {
+        }
         return null;
+    }
+
+    private static boolean launcherName(String name, boolean win, boolean mac) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (!lower.startsWith("tcraftlauncher")) return false;
+        if (lower.endsWith(".jar") || lower.endsWith(".sha256")) return false;
+        if (win) return lower.endsWith(".exe") || lower.endsWith(".bat");
+        if (mac) return lower.endsWith(".command") || lower.endsWith(".sh");
+        return lower.endsWith(".sh");
+    }
+
+    private static long lastModified(Path path) {
+        try {
+            return Files.getLastModifiedTime(path).toMillis();
+        } catch (Exception ignored) {
+            return 0L;
+        }
     }
 
     private static boolean fxPresent() {
@@ -375,6 +421,7 @@ public final class Resources {
             "-XX:MaxHeapFreeRatio=10",
             "-XX:MinHeapFreeRatio=5",
             "-XX:-UsePerfData",
+            "-Djava.net.preferIPv4Addresses=true",
             "-Dtcl.jvmTuned=true"
     };
 

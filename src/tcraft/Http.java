@@ -8,6 +8,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.SecureRandom;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +19,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 public final class Http {
 
@@ -44,9 +52,88 @@ public final class Http {
 
     private static final HttpClient.Version PREFERRED_VERSION = HttpClient.Version.HTTP_2;
 
+    // SteamTools/Watt Toolkit 等 GitHub 加速器会把根证书装进 Windows-ROOT，
+    // Java 默认只读 JDK cacerts，不合并系统证书会在这些机器上直接 PKIX 失败。
+    private static final SSLContext SSL = systemSslContext();
+
     private static volatile HttpClient client = build(HttpClient.Redirect.NORMAL, PREFERRED_VERSION);
     private static volatile HttpClient clientRange = build(HttpClient.Redirect.NORMAL, HttpClient.Version.HTTP_1_1);
     private static volatile HttpClient clientNoRedirect = build(HttpClient.Redirect.NEVER, PREFERRED_VERSION);
+
+    private static SSLContext systemSslContext() {
+        try {
+            TrustManagerFactory jdk = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            jdk.init((KeyStore) null);
+            java.util.List<X509TrustManager> managers = new java.util.ArrayList<>();
+            collectTrustManagers(jdk.getTrustManagers(), managers);
+            try {
+                KeyStore windows = KeyStore.getInstance("Windows-ROOT");
+                windows.load(null, null);
+                TrustManagerFactory system = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+                system.init(windows);
+                collectTrustManagers(system.getTrustManagers(), managers);
+            } catch (Throwable ignored) {
+                // 非 Windows 或系统证书库不可用时保持 JDK 默认信任链
+            }
+            if (managers.isEmpty()) return null;
+            SSLContext context = SSLContext.getInstance("TLS");
+            context.init(null, new TrustManager[]{new CombinedTrustManager(managers)}, new SecureRandom());
+            return context;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void collectTrustManagers(TrustManager[] source, java.util.List<X509TrustManager> out) {
+        if (source == null) return;
+        for (TrustManager tm : source) {
+            if (tm instanceof X509TrustManager x) out.add(x);
+        }
+    }
+
+    private static final class CombinedTrustManager implements X509TrustManager {
+        private final X509TrustManager[] delegates;
+
+        CombinedTrustManager(java.util.List<X509TrustManager> delegates) {
+            this.delegates = delegates.toArray(new X509TrustManager[0]);
+        }
+
+        @Override
+        public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            check(chain, authType, true);
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            check(chain, authType, false);
+        }
+
+        private void check(X509Certificate[] chain, String authType, boolean client) throws CertificateException {
+            CertificateException last = null;
+            for (X509TrustManager tm : delegates) {
+                try {
+                    if (client) tm.checkClientTrusted(chain, authType);
+                    else tm.checkServerTrusted(chain, authType);
+                    return;
+                } catch (CertificateException e) {
+                    last = e;
+                } catch (RuntimeException e) {
+                    last = new CertificateException(e);
+                }
+            }
+            throw last != null ? last : new CertificateException("证书不受信任");
+        }
+
+        @Override
+        public X509Certificate[] getAcceptedIssuers() {
+            java.util.List<X509Certificate> out = new java.util.ArrayList<>();
+            for (X509TrustManager tm : delegates) {
+                X509Certificate[] issuers = tm.getAcceptedIssuers();
+                if (issuers != null) java.util.Collections.addAll(out, issuers);
+            }
+            return out.toArray(new X509Certificate[0]);
+        }
+    }
 
     private static HttpClient build() {
         return build(HttpClient.Redirect.NORMAL, PREFERRED_VERSION);
@@ -63,6 +150,7 @@ public final class Http {
                 .followRedirects(redirects)
                 .version(version)
                 .executor(ASYNC);
+        if (SSL != null) b.sslContext(SSL);
         try {
             ProxySelector selector = proxySelector();
             if (selector != null) b.proxy(selector);

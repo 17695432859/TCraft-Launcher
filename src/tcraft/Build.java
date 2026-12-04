@@ -8,6 +8,7 @@ public final class Build {
     public static final String VERSION;
     public static final String EDITION;
     public static final String MICROSOFT_ID;
+    public static final String CURSEFORGE_KEY;
 
     static {
         Properties p = new Properties();
@@ -24,6 +25,7 @@ public final class Build {
         VERSION = p.getProperty("version", "dev");
         EDITION = p.getProperty("edition", "dev");
         MICROSOFT_ID = p.getProperty("microsoft.auth.id", "").trim();
+        CURSEFORGE_KEY = p.getProperty("curseforge.key", "").trim();
     }
 
     private Build() {

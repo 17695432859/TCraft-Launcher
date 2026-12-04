@@ -304,7 +304,6 @@ public final class Theme {
         final int gen = wallpaperGen.incrementAndGet();
         Threads.start("TCL-Wallpaper", () -> {
             Image img = loadImage("wallpaper.jpg", 960, 540);
-            if (img == null) img = loadImage("TCraft.webp", 960, 540);
             final Image loaded = img;
             javafx.application.Platform.runLater(() -> {
                 if (wallpaperGen.get() != gen) return;
@@ -635,7 +634,6 @@ public final class Theme {
             }
             if (uri == null) {
                 URL url = resUrl("images/wallpaper.jpg");
-                if (url == null) url = resUrl("images/TCraft.webp");
                 if (url == null) return null;
                 uri = url.toExternalForm();
             }

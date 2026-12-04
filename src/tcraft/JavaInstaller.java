@@ -90,6 +90,7 @@ public final class JavaInstaller {
         Path backup = base.resolve("." + component + ".old");
         boolean installed = false;
         boolean hadTarget = false;
+        List<Map.Entry<String, String>> links = new java.util.ArrayList<>();
         try {
             List<Map.Entry<String, Map<String, Object>>> fileEntries = new java.util.ArrayList<>();
             for (Map.Entry<String, Object> e : files.entrySet()) {
@@ -108,15 +109,9 @@ public final class JavaInstaller {
                 } else if ("link".equals(type)) {
                     String linkTarget = Json.str(file, "target", "");
                     if (linkTarget.startsWith("/") || linkTarget.startsWith("\\")) continue;
-                    try {
-                        // 相对链接不得越出临时目录
-                        Path resolved = dst.getParent().resolve(linkTarget).normalize();
-                        if (!resolved.startsWith(temp)) continue;
-                        Files.createDirectories(dst.getParent());
-                        Files.createSymbolicLink(dst, Paths.get(linkTarget));
-                    } catch (Exception ignored) {
-                    }
-                    done.incrementAndGet();
+                    Path resolved = dst.getParent().resolve(linkTarget).normalize();
+                    if (!resolved.startsWith(temp)) continue;
+                    links.add(new java.util.AbstractMap.SimpleImmutableEntry<>(rel, linkTarget));
                 } else {
                     fileEntries.add(new java.util.AbstractMap.SimpleEntry<>(rel, file));
                 }
@@ -186,6 +181,21 @@ public final class JavaInstaller {
                 if (firstError.get() != null) throw firstError.get();
             }
 
+            for (Map.Entry<String, String> link : links) {
+                if (cancelled != null && cancelled.getAsBoolean()) {
+                    throw new java.util.concurrent.CancellationException(Lang.t("已取消"));
+                }
+                Path dst = temp.resolve(link.getKey()).normalize();
+                installLink(dst, link.getValue());
+                int n = done.incrementAndGet();
+                if (status != null && n % 5 == 0) {
+                    status.accept(Lang.tf("正在解压 Java 运行时 %d / %d", n, total));
+                }
+                if (progress != null && n % 5 == 0 && total > 0) {
+                    progress.accept(Math.min(0.95, 0.90 * n / total));
+                }
+            }
+
             if (status != null) status.accept(Lang.t("正在解压 Java 运行时…"));
             if (progress != null) progress.accept(0.96);
             deleteDir(backup);
@@ -247,6 +257,31 @@ public final class JavaInstaller {
                 }
             });
         } catch (Exception ignored) {
+        }
+    }
+
+    private static void installLink(Path dst, String targetRel) throws IOException {
+        Path parent = dst.getParent();
+        if (parent == null) throw new IOException(Lang.t("Java 链接路径无效：") + dst);
+        Path target = parent.resolve(targetRel).normalize();
+        try {
+            Files.createDirectories(parent);
+            Files.createSymbolicLink(dst, Paths.get(targetRel));
+            return;
+        } catch (Exception symlinkError) {
+            if (!Files.exists(target)) {
+                throw new IOException(Lang.t("Java 运行时链接目标不存在：") + target, symlinkError);
+            }
+            try {
+                if (Files.isDirectory(target)) {
+                    copyDir(target, dst);
+                } else {
+                    Files.copy(target, dst, StandardCopyOption.REPLACE_EXISTING);
+                    if (Files.isExecutable(target)) dst.toFile().setExecutable(true, false);
+                }
+            } catch (Exception copyError) {
+                throw new IOException(Lang.t("Java 运行时链接创建失败：") + target, copyError);
+            }
         }
     }
 

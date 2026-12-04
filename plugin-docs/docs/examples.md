@@ -25,7 +25,7 @@
   "id": "demo.hello",
   "name": "Hello 插件",
   "version": "1.0.0",
-  "author": "TCraft",
+  "author": "Damian2012",
   "description": "插件系统联调示例：页面、按钮、命令、弹窗、存储与事件。",
   "icon": "puzzle",
   "main": "HelloPlugin",

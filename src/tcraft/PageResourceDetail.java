@@ -40,7 +40,7 @@ public class PageResourceDetail implements Page {
     private final Map<String, CurseForge.Project> depProjectsCf = new ConcurrentHashMap<>();
 
     private VBox panResults;
-    private HBox panFilter;
+    private FlowPane panFilter;
     private Ui.Card cardFilter;
     private StackPane panLoadHost;
     private HBox hintAlternative;
@@ -88,8 +88,9 @@ public class PageResourceDetail implements Page {
     public Node right() {
         ScrollPane scroll = Ui.scroll(new StackPane());
         VBox page = new VBox();
-        page.setPadding(new Insets(22, 25, 24, 25));
+        page.setPadding(new Insets(22, 25, 30, 25));
         page.setFillWidth(true);
+        page.setMinWidth(0);
         page.setMaxWidth(Double.MAX_VALUE);
         scroll.setContent(page);
 
@@ -112,8 +113,9 @@ public class PageResourceDetail implements Page {
 
         cardFilter = Ui.card(null);
         cardFilter.setContentPadding(new Insets(8, 10, 8, 10));
-        panFilter = new HBox(4);
+        panFilter = new FlowPane(4, 4);
         panFilter.setAlignment(Pos.CENTER_LEFT);
+        panFilter.setMaxWidth(Double.MAX_VALUE);
         cardFilter.add(panFilter);
         cardFilter.setManaged(false);
         cardFilter.setVisible(false);
@@ -122,6 +124,7 @@ public class PageResourceDetail implements Page {
 
         panResults = new VBox();
         panResults.setSpacing(15);
+        panResults.setMinWidth(0);
         page.getChildren().add(panResults);
 
         panLoadHost = new StackPane();
@@ -137,15 +140,25 @@ public class PageResourceDetail implements Page {
         row.setAlignment(Pos.CENTER_LEFT);
         row.getChildren().add(iconNode(info.icon, 42));
 
-        HBox titleRow = new HBox(8);
-        titleRow.setAlignment(Pos.BASELINE_LEFT);
-        titleRow.getChildren().add(Ui.bold(
-                info.name == null || info.name.isEmpty() ? "未命名资源" : info.name, 16, Theme.text));
+        VBox titleBox = new VBox(1);
+        titleBox.setFillWidth(true);
+        Label nameLabel = Ui.bold(
+                info.name == null || info.name.isEmpty() ? "未命名资源" : info.name, 16, Theme.text);
+        nameLabel.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+        nameLabel.setEllipsisString("…");
+        nameLabel.setMinWidth(0);
+        nameLabel.setMaxWidth(Double.MAX_VALUE);
+        titleBox.getChildren().add(nameLabel);
         if (info.slug != null && !info.slug.isEmpty() && !info.slug.equals(info.name)) {
-            titleRow.getChildren().add(Ui.label(info.slug, 11.5, Theme.gray2));
+            Label slugLabel = Ui.label(info.slug, 11.5, Theme.gray2);
+            slugLabel.setTextOverrun(javafx.scene.control.OverrunStyle.ELLIPSIS);
+            slugLabel.setEllipsisString("…");
+            slugLabel.setMinWidth(0);
+            slugLabel.setMaxWidth(Double.MAX_VALUE);
+            titleBox.getChildren().add(slugLabel);
         }
 
-        VBox texts = new VBox(3, titleRow);
+        VBox texts = new VBox(3, titleBox);
         texts.setMinWidth(0);
         if (info.desc != null && !info.desc.isEmpty()) {
             Label desc = Ui.label(info.desc, 11.5, Theme.gray2);
@@ -198,14 +211,12 @@ public class PageResourceDetail implements Page {
     }
 
     private Node introButtons() {
-        HBox row = new HBox(12);
+        FlowPane row = new FlowPane(12, 8);
+        row.setAlignment(Pos.CENTER_LEFT);
         StackPane web = Ui.button(Lang.t("转到 ") + (info.isCurseForge() ? "CurseForge" : "Modrinth"),
                 Ui.BTN_THEME, () -> openUrl(websiteOf()));
         StackPane copy = Ui.button("复制名称", Ui.BTN_NORMAL, this::copyName);
         favButton = Ui.button(favoriteNow() ? "取消收藏" : "收藏", Ui.BTN_NORMAL, this::toggleFavorite);
-        web.setMinWidth(120);
-        copy.setMinWidth(120);
-        favButton.setMinWidth(120);
         row.getChildren().addAll(web, copy, favButton);
         return row;
     }
@@ -762,6 +773,10 @@ public class PageResourceDetail implements Page {
             suitable.sort((a, b) -> Long.compare(lastModified(folderOf(b), sub), lastModified(folderOf(a), sub)));
             return Paths.get(folderOf(suitable.get(0)), sub).toString();
         }
+        // 世界存档不依赖游戏版本和加载器；没有实例时也应落到当前游戏目录的 saves
+        if (type.equals("world")) {
+            return Paths.get(data.gameDir, "saves").toString();
+        }
         Platform.runLater(() -> win.toast("没有合适的版本", "当前 MC 文件夹中没有找到适配的游戏版本，已定位到根目录。", 2));
         return data.gameDir;
     }
@@ -827,6 +842,7 @@ public class PageResourceDetail implements Page {
                     FileChooser chooser = new FileChooser();
                     chooser.setTitle(Lang.t("选择保存位置"));
                     File init = new File(folder);
+                    if (!init.isDirectory()) init.mkdirs();
                     if (init.isDirectory()) chooser.setInitialDirectory(init);
                     chooser.setInitialFileName(fileName);
                     chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t(desc + "文件"), "*." + extOf(file)));
@@ -906,6 +922,7 @@ public class PageResourceDetail implements Page {
         // 子任务用引用
         Tasks.SubTask worldSub = worldZip ? new Tasks.SubTask("安装世界存档") : null;
         if (worldSub != null) task.subs.add(worldSub);
+        Path[] installedWorld = new Path[1];
         Tasks.INSTANCE.add(task);
         win.openPage("tasks", true);
         Threads.start("TCL-ResourceSave-" + file.fileName, () -> {
@@ -943,17 +960,25 @@ public class PageResourceDetail implements Page {
                 if (worldZip && worldSub != null) {
                     worldSub.state = Tasks.State.RUNNING;
                     task.stage = "解压世界存档";
-                    unzipTo(target, target.getParent());
-                    Files.deleteIfExists(target);
+                    installedWorld[0] = installWorldArchive(target, target.getParent());
+                    try {
+                        Files.deleteIfExists(target);
+                    } catch (java.io.IOException ignored) {
+                    }
                     worldSub.state = Tasks.State.DONE;
                 }
                 task.state = Tasks.State.DONE;
                 task.progress = 1;
                 task.stage = "下载完成";
                 data.log("已下载资源：" + file.fileName + " → " + target);
+                final Path installed = installedWorld[0];
                 Platform.runLater(() -> {
-                    win.toast("下载完成", file.fileName, 1);
-                    if (openAfterDone) openFolderQuiet(target.getParent());
+                    if (installed != null) {
+                        win.toast("世界已安装", installed.getFileName().toString(), 1);
+                    } else {
+                        win.toast("下载完成", file.fileName, 1);
+                    }
+                    if (openAfterDone) openFolderQuiet(installed != null ? installed : target.getParent());
                 });
             } catch (Exception e) {
                 task.subs.forEach(sub -> {
@@ -1000,9 +1025,10 @@ public class PageResourceDetail implements Page {
             while (entries.hasMoreElements()) {
                 java.util.zip.ZipEntry entry = entries.nextElement();
                 if (++count > maxEntries) throw new java.io.IOException("压缩包条目过多");
-                Path out = base.resolve(entry.getName()).normalize();
+                String entryName = entry.getName().replace('\\', '/');
+                Path out = base.resolve(entryName).normalize();
                 if (!out.startsWith(base)) continue; // 防路径穿越
-                if (entry.isDirectory()) {
+                if (entry.isDirectory() || entryName.endsWith("/")) {
                     Files.createDirectories(out);
                 } else {
                     if (entry.getSize() > maxEntry) throw new java.io.IOException("压缩包单条目过大");
@@ -1012,6 +1038,107 @@ public class PageResourceDetail implements Page {
                     }
                 }
             }
+        }
+    }
+
+    private static Path installWorldArchive(Path zip, Path parent) throws java.io.IOException {
+        if (parent == null) throw new java.io.IOException("没有可用的世界保存目录");
+        Path base = parent.toAbsolutePath().normalize();
+        Files.createDirectories(base);
+        Path temp = Files.createTempDirectory(base, ".tcl-world-");
+        Path target = null;
+        try {
+            unzipTo(zip, temp);
+            Path root = findWorldRoot(temp);
+            if (root == null) throw new java.io.IOException("压缩包内没有找到有效的世界存档");
+            target = uniqueWorldDir(base, worldFolderName(zip));
+            copyWorldTree(root, target);
+            if (!hasWorldLevel(target)) {
+                throw new java.io.IOException("世界存档缺少 level.dat");
+            }
+            return target;
+        } catch (java.io.IOException | RuntimeException e) {
+            deleteTree(target);
+            throw e;
+        } finally {
+            deleteTree(temp);
+        }
+    }
+
+    private static Path findWorldRoot(Path extracted) throws java.io.IOException {
+        if (hasWorldLevel(extracted)) return extracted;
+        List<Path> candidates = new ArrayList<>();
+        try (var walk = Files.walk(extracted, 12)) {
+            walk.filter(Files::isDirectory)
+                    .forEach(dir -> {
+                        if (hasWorldLevel(dir)) candidates.add(dir);
+                    });
+        }
+        if (candidates.isEmpty()) return null;
+        candidates.sort(Comparator.comparingInt(Path::getNameCount));
+        int depth = candidates.get(0).getNameCount();
+        long sameDepth = candidates.stream().filter(p -> p.getNameCount() == depth).count();
+        if (sameDepth > 1) throw new java.io.IOException("压缩包内找到多个世界存档，无法确定安装哪一个");
+        return candidates.get(0);
+    }
+
+    private static boolean hasWorldLevel(Path dir) {
+        return Files.isRegularFile(dir.resolve("level.dat"))
+                || Files.isRegularFile(dir.resolve("special_level.dat"));
+    }
+
+    private static String worldFolderName(Path zip) {
+        String name = zip.getFileName() == null ? "" : zip.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) name = name.substring(0, dot);
+        name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
+        name = name.replaceAll("[. ]+$", "");
+        if (name.isEmpty()) name = "World";
+        if (name.length() > 80) name = name.substring(0, 80).trim();
+        return name;
+    }
+
+    private static Path uniqueWorldDir(Path base, String name) {
+        Path target = base.resolve(name);
+        int index = 2;
+        while (Files.exists(target)) {
+            target = base.resolve(name + " (" + index + ")");
+            index++;
+        }
+        return target;
+    }
+
+    private static void copyWorldTree(Path source, Path target) throws java.io.IOException {
+        Files.createDirectories(target);
+        try (var walk = Files.walk(source)) {
+            walk.forEach(path -> {
+                if (Files.isSymbolicLink(path)) return;
+                try {
+                    Path out = target.resolve(source.relativize(path).toString());
+                    if (Files.isDirectory(path)) {
+                        Files.createDirectories(out);
+                    } else if (Files.isRegularFile(path)) {
+                        Path parent = out.getParent();
+                        if (parent != null) Files.createDirectories(parent);
+                        Files.copy(path, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                } catch (java.io.IOException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+    }
+
+    private static void deleteTree(Path dir) {
+        if (dir == null || !Files.exists(dir)) return;
+        try (var walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (java.io.IOException ignored) {
+                }
+            });
+        } catch (java.io.IOException ignored) {
         }
     }
 

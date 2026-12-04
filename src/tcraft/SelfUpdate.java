@@ -24,7 +24,7 @@ public final class SelfUpdate {
 
     // 只还原文件名版本号
     private static final Pattern VERSIONED = Pattern.compile(
-            "^(TCraftLauncher-)(\\d+(?:\\.\\d+)*)(-win\\.exe|\\.exe|\\.jar|\\.sh"
+            "^(TCraftLauncher-)(\\d+(?:\\.\\d+)*)(-win\\.exe|\\.exe|\\.bat|\\.cmd|\\.jar|\\.sh"
                     + "|-linux\\.sh|-mac\\.command|\\.command)$",
             Pattern.CASE_INSENSITIVE);
 
@@ -88,6 +88,19 @@ public final class SelfUpdate {
         String name = file.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
         if (name.endsWith(".exe")) {
             java.util.List<String> cmd = new java.util.ArrayList<>();
+            cmd.add(file.toAbsolutePath().toString());
+            for (String arg : appArgs) cmd.add(arg);
+            spawn(cmd);
+            return;
+        }
+        if (name.endsWith(".bat") || name.endsWith(".cmd")) {
+            if (!Shell.windows()) {
+                startJava(file, appArgs);
+                return;
+            }
+            java.util.List<String> cmd = new java.util.ArrayList<>();
+            cmd.add("cmd.exe");
+            cmd.add("/c");
             cmd.add(file.toAbsolutePath().toString());
             for (String arg : appArgs) cmd.add(arg);
             spawn(cmd);
@@ -179,8 +192,19 @@ public final class SelfUpdate {
             try (FileChannel out = FileChannel.open(outFile, StandardOpenOption.CREATE,
                     StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
                     java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                if (header.length > 0) out.write(ByteBuffer.wrap(header));
-                in.transferTo(detectHeaderLength(zip, in), Long.MAX_VALUE, out);
+                if (header.length > 0) {
+                    ByteBuffer hb = ByteBuffer.wrap(header);
+                    while (hb.hasRemaining()) out.write(hb);
+                }
+                // transferTo 在部分文件系统/平台会提前返回，不能假设一次写完
+                long pos = detectHeaderLength(zip, in);
+                in.position(pos);
+                ByteBuffer buf = ByteBuffer.allocate(64 * 1024);
+                while (in.read(buf) >= 0) {
+                    buf.flip();
+                    while (buf.hasRemaining()) out.write(buf);
+                    buf.clear();
+                }
             }
             // Linux/macOS 更新后保持可执行 否则下次双击打不开
             if (("sh".equals(suffix.orElse("")) || "command".equals(suffix.orElse("")))
@@ -255,6 +279,11 @@ public final class SelfUpdate {
         java.util.List<String> cmd = new java.util.ArrayList<>();
         if (name.endsWith(".exe")) {
             // Windows 单文件：直接执行外壳，参数交接交给导入标记文件
+            cmd.add(self.toAbsolutePath().toString());
+        } else if (name.endsWith(".bat") || name.endsWith(".cmd")) {
+            if (!Shell.windows()) return;
+            cmd.add("cmd.exe");
+            cmd.add("/c");
             cmd.add(self.toAbsolutePath().toString());
         } else if (name.endsWith(".sh") || name.endsWith(".command")) {
             // Linux / macOS：用系统 sh 跑脚本头，不依赖可执行位和终端

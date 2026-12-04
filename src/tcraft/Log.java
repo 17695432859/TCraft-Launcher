@@ -70,9 +70,56 @@ public final class Log {
         try {
             // launch.log 超 1MB 归档
             rotateIfBig(Resources.logDir().resolve("launch.log"), 1024 * 1024, "launch");
+            compactLegacyLogs();
         } catch (Throwable ignored) {
         }
-        enqueue("===== 启动 " + LocalDateTime.now().withNano(0) + " =====\n" + environment(), true);
+        String header = "===== 启动 " + LocalDateTime.now().withNano(0) + " =====";
+        try {
+            Path file = Resources.logDir().resolve("launcher.log");
+            // 环境信息只在新建日志时写一次，后续启动不重复堆积
+            if (!Files.isRegularFile(file) || Files.size(file) == 0) {
+                header += "\n" + environment();
+            }
+        } catch (Throwable ignored) {
+        }
+        info(header);
+    }
+
+    // 清理旧版本写进日志的重复环境块
+    private static void compactLegacyLogs() {
+        compactEnvironment("errors.log", true);
+        compactEnvironment("launcher.log", false);
+        compactEnvironment("crash.txt", false);
+    }
+
+    private static void compactEnvironment(String name, boolean removeAll) {
+        try {
+            Path file = Resources.logDir().resolve(name);
+            if (!Files.isRegularFile(file) || Files.size(file) == 0) return;
+            List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            List<String> out = new ArrayList<>(lines.size());
+            boolean seen = false;
+            boolean keepBlock = false;
+            for (String line : lines) {
+                boolean env = line.startsWith("软件：") || line.startsWith("系统：")
+                        || line.startsWith("Java：") || line.startsWith("目录：");
+                if (env) {
+                    if (removeAll) continue;
+                    if (!seen) {
+                        seen = true;
+                        keepBlock = true;
+                    }
+                    if (keepBlock) out.add(line);
+                    continue;
+                }
+                keepBlock = false;
+                out.add(line);
+            }
+            if (out.size() != lines.size()) {
+                Files.write(file, out, StandardCharsets.UTF_8);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     // 异常描述 类名 + message + 首帧
@@ -98,10 +145,11 @@ public final class Log {
             Path dir = Resources.logDir();
             Path file = dir.resolve("crash.txt");
             rotateIfBig(file, 512 * 1024, "crash");
+            boolean fresh = !Files.isRegularFile(file) || Files.size(file) == 0;
             java.io.StringWriter sw = new java.io.StringWriter();
             t.printStackTrace(new java.io.PrintWriter(sw));
             String entry = "===== " + LocalDateTime.now().withNano(0) + " =====\n"
-                    + environment() + "\n" + sw;
+                    + (fresh ? environment() + "\n" : "") + sw;
             Files.writeString(file, Redact.apply(entry), StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             return file;

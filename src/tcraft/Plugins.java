@@ -973,7 +973,7 @@ public final class Plugins {
             manifestText = new String(Io.read(zf.getInputStream(entry), MANIFEST_MAX), StandardCharsets.UTF_8);
             m = readManifest(manifestText);
             validate(m);
-            String name = entry.getName();
+            String name = entry.getName().replace('\\', '/');
             prefix = name.equals("plugin.json") ? "" : name.substring(0, name.length() - "plugin.json".length());
         }
         Path target = dir().resolve(m.id).normalize();
@@ -995,7 +995,7 @@ public final class Plugins {
                     var en = zf.entries();
                     while (en.hasMoreElements()) {
                         ZipEntry e = en.nextElement();
-                        String name = e.getName();
+                        String name = e.getName().replace('\\', '/');
                         if (!prefix.isEmpty()) {
                             if (!name.startsWith(prefix)) continue;
                             name = name.substring(prefix.length());
@@ -1088,7 +1088,7 @@ public final class Plugins {
         var en = zf.entries();
         while (en.hasMoreElements()) {
             ZipEntry e = en.nextElement();
-            String name = e.getName();
+            String name = e.getName().replace('\\', '/');
             if (e.isDirectory() || !name.toLowerCase(java.util.Locale.ROOT).endsWith("plugin.json")) continue;
             int depth = name.split("/").length;
             if (depth <= 2 && depth < bestDepth) {

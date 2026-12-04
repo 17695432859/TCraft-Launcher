@@ -43,6 +43,7 @@ public final class ZhEngineInstaller {
             "https://gh-proxy.com/https://raw.githubusercontent.com/Damianjiang/TCraft-Launcher/main/engine/";
 
     private static final long MAX_ENGINE_BYTES = 4L * 1024 * 1024;
+    private static final String[] SOURCE_KEYS = {"auto", "cdn", "raw", "ghfast", "ghproxy"};
     private static volatile boolean busy;
     private static volatile boolean sessionPrompted;
     private static volatile long lastAutoCheck;
@@ -57,9 +58,10 @@ public final class ZhEngineInstaller {
         public final String updated;
         public final String notes;
         public final String base;
+        public final long latencyMs;
 
         Manifest(int version, String file, long size, String sha256,
-                 String updated, String notes, String base) {
+                 String updated, String notes, String base, long latencyMs) {
             this.version = version;
             this.file = file;
             this.size = size;
@@ -67,7 +69,42 @@ public final class ZhEngineInstaller {
             this.updated = updated;
             this.notes = notes;
             this.base = base;
+            this.latencyMs = latencyMs;
         }
+    }
+
+    public static String[] sourceNames() {
+        return new String[]{
+                Lang.t("自动（最快）"),
+                "jsDelivr CDN",
+                "GitHub Raw",
+                "ghfast.top",
+                "gh-proxy.com"
+        };
+    }
+
+    public static int sourceIndex() {
+        String key = Data.get().get("SystemEngineSource", "auto");
+        for (int i = 0; i < SOURCE_KEYS.length; i++) {
+            if (SOURCE_KEYS[i].equals(key)) return i;
+        }
+        return 0;
+    }
+
+    public static void selectSource(int index) {
+        int i = Math.max(0, Math.min(SOURCE_KEYS.length - 1, index));
+        Data.get().set("SystemEngineSource", SOURCE_KEYS[i]);
+        Data.get().save();
+    }
+
+    private static String sourceBase(int index) {
+        return switch (index) {
+            case 1 -> CDN;
+            case 2 -> RAW;
+            case 3 -> GHFAST;
+            case 4 -> GHPROXY;
+            default -> null;
+        };
     }
 
     private static List<String> bases() {
@@ -77,6 +114,8 @@ public final class ZhEngineInstaller {
             if (!one.endsWith("/")) one += "/";
             return List.of(one);
         }
+        String one = sourceBase(sourceIndex());
+        if (one != null) return List.of(one);
         return List.of(CDN, RAW, GHFAST, GHPROXY);
     }
 
@@ -93,7 +132,8 @@ public final class ZhEngineInstaller {
             Http.pool().execute(() -> {
                 try {
                     Manifest m = fetchOne(base);
-                    if (m != null) found.compareAndSet(null, m);
+                    // 不是“谁先返回”，而是把全部镜像测一遍，选响应最快的那个。
+                    found.updateAndGet(old -> old == null || m.latencyMs < old.latencyMs ? m : old);
                 } catch (IOException e) {
                     last.compareAndSet(null, e);
                 } finally {
@@ -113,12 +153,16 @@ public final class ZhEngineInstaller {
     }
 
     private static Manifest fetchOne(String base) throws IOException {
+        long started = System.nanoTime();
         String text = Http.getOnce(base + "version.txt?t=" + System.currentTimeMillis(),
                 Map.of("Cache-Control", "no-cache"), 5);
-        return parse(text, base);
+        long elapsed = (System.nanoTime() - started) / 1_000_000L;
+        Manifest m = parse(text, base, elapsed);
+        if (m == null) throw new IOException(Lang.t("无法获取引擎信息"));
+        return m;
     }
 
-    private static Manifest parse(String text, String base) {
+    private static Manifest parse(String text, String base, long latencyMs) {
         if (text == null || text.length() > 64 * 1024) return null;
         Properties p = new Properties();
         try {
@@ -140,7 +184,7 @@ public final class ZhEngineInstaller {
         if (!file.matches("[A-Za-z0-9._-]{1,64}\\.gz")) return null;
         if (!sha.matches("[0-9a-f]{64}")) return null;
         return new Manifest(version, file, size, sha,
-                p.getProperty("updated", "").trim(), p.getProperty("notes", "").trim(), base);
+                p.getProperty("updated", "").trim(), p.getProperty("notes", "").trim(), base, latencyMs);
     }
 
     public static void promptIfMissing(MainWindow win) {
@@ -188,6 +232,12 @@ public final class ZhEngineInstaller {
         if (now - lastAutoCheck < AUTO_CHECK_INTERVAL) return;
         lastAutoCheck = now;
         check(win, false, null, true);
+    }
+
+    public static void resetPrompt() {
+        sessionPrompted = false;
+        lastAutoCheck = 0;
+        lastAutoNotifiedVersion = 0;
     }
 
     private static void check(MainWindow win, boolean manual, Runnable onInstalled, boolean silent) {
@@ -244,7 +294,8 @@ public final class ZhEngineInstaller {
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
 
-        Label title = Ui.semi(Lang.t("下载中文搜索引擎"), 23, Theme.accentDark);
+        Label title = Ui.semi(!ZhEngine.installed() ? Lang.t("您使用的是中文") : Lang.t("下载中文搜索引擎"),
+                23, Theme.accentDark);
         title.setPadding(new Insets(0, 70, 9, 7));
         Region line = Ui.line(Theme.accentDark, 2);
         line.setMaxWidth(Double.MAX_VALUE);
@@ -279,8 +330,10 @@ public final class ZhEngineInstaller {
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
 
+        boolean missing = !ZhEngine.installed();
         String title = error != null ? Lang.t("中文搜索引擎")
-                : update && ZhEngine.installed() ? Lang.t("更新中文引擎") : Lang.t("下载中文搜索引擎");
+                : missing ? Lang.t("您使用的是中文")
+                : update ? Lang.t("更新中文引擎") : Lang.t("下载中文搜索引擎");
         Label t = Ui.semi(title, 23, error != null ? Theme.red : Theme.accentDark);
         t.setPadding(new Insets(0, 70, 9, 7));
         t.setWrapText(true);
@@ -290,10 +343,14 @@ public final class ZhEngineInstaller {
         String intro;
         if (error != null) {
             intro = Lang.t("无法获取引擎信息，请检查网络后重试。") + "\n" + error;
+        } else if (missing) {
+            intro = Lang.t("是否下载可用的中文引擎包？") + "\n"
+                    + Lang.t("下载页支持中文搜索 Mod、整合包与资源包。") + "\n"
+                    + Lang.t("引擎只保存在本地，不会写入游戏目录。") + "（" + kb(m.size) + "）";
         } else {
             intro = Lang.t("下载页支持中文搜索 Mod、整合包与资源包。") + "\n"
                     + Lang.t("引擎只保存在本地，不会写入游戏目录。") + "（" + kb(m.size) + "）";
-            if (update && ZhEngine.installed()) {
+            if (update) {
                 intro = Lang.t("发现新版本") + " v" + m.version + "，"
                         + Lang.t("当前版本") + " v" + ZhEngine.version() + "。\n" + intro;
             }
@@ -327,7 +384,7 @@ public final class ZhEngineInstaller {
                     win.closeModal();
                     check(win, true, onInstalled);
                 })
-                : Ui.button(update && ZhEngine.installed() ? Lang.t("更新") : Lang.t("开始下载"),
+                : Ui.button(missing ? Lang.t("下载引擎") : update ? Lang.t("更新") : Lang.t("开始下载"),
                         Ui.BTN_HIGHLIGHT, () -> {
                 });
         actions.getChildren().addAll(primary, cancel);
@@ -361,8 +418,10 @@ public final class ZhEngineInstaller {
             IOException last = null;
             try {
                 Files.createDirectories(ZhEngine.dir());
+                Platform.runLater(() -> status.setText(Lang.t("正在测速引擎源…")));
+                String fastest = fastestFileBase(m);
                 List<String> urls = new ArrayList<>();
-                urls.add(m.base + m.file + "?v=" + m.version);
+                urls.add(fastest + m.file + "?v=" + m.version);
                 for (String base : bases()) {
                     String url = base + m.file + "?v=" + m.version;
                     if (!urls.contains(url)) urls.add(url);
@@ -374,6 +433,7 @@ public final class ZhEngineInstaller {
                         verify(part, m);
                         moveData(part);
                         writeMeta(m);
+                        PageDownload.clearAllResourceCache();
                         last = null;
                         break;
                     } catch (IOException e) {
@@ -435,6 +495,47 @@ public final class ZhEngineInstaller {
         } catch (java.nio.file.AtomicMoveNotSupportedException e) {
             Files.move(part, ZhEngine.dataFile(), StandardCopyOption.REPLACE_EXISTING);
         }
+    }
+
+    private static String fastestFileBase(Manifest m) {
+        List<String> list = bases();
+        if (list.size() <= 1) return m.base;
+        java.util.concurrent.atomic.AtomicReference<String> best =
+                new java.util.concurrent.atomic.AtomicReference<>(m.base);
+        java.util.concurrent.atomic.AtomicLong bestMs =
+                new java.util.concurrent.atomic.AtomicLong(Long.MAX_VALUE);
+        java.util.concurrent.CountDownLatch latch =
+                new java.util.concurrent.CountDownLatch(list.size());
+        for (String base : list) {
+            Http.pool().execute(() -> {
+                String url = base + m.file + "?v=" + m.version;
+                long started = System.nanoTime();
+                try (Http.Body body = Http.openOnce(url, Duration.ofSeconds(6), 0, 16383)) {
+                    byte[] buf = new byte[8192];
+                    int read = 0;
+                    while (read < 16384) {
+                        int n = body.in.read(buf, 0, Math.min(buf.length, 16384 - read));
+                        if (n < 0) break;
+                        read += n;
+                    }
+                    long ms = (System.nanoTime() - started) / 1_000_000L;
+                    if (read > 0 && ms < bestMs.get()) {
+                        bestMs.set(ms);
+                        best.set(base);
+                    }
+                } catch (IOException ignored) {
+                    // 单个源测速失败不阻断，继续等其他源
+                } finally {
+                    latch.countDown();
+                }
+            });
+        }
+        try {
+            latch.await(7, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return best.get();
     }
 
     private static void downloadOne(String url, Path part, Manifest m, ProgressBar bar,

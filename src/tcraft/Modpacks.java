@@ -412,7 +412,7 @@ public final class Modpacks {
             if (!value.equalsIgnoreCase(ins.name)) continue;
             String folder = ins.folder == null || ins.folder.isEmpty() ? ""
                     : Paths.get(ins.folder).toAbsolutePath().normalize().toString();
-            if (folder.equalsIgnoreCase(current)) return "已存在同名实例。";
+            if (Data.samePath(folder, current)) return "已存在同名实例。";
         }
         return "";
     }

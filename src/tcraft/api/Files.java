@@ -221,9 +221,10 @@ public final class Files {
                 ZipEntry entry = enumeration.nextElement();
                 entries++;
                 if (entries > 100_000) throw new IOException("zip contains too many entries");
-                Path out = root.resolve(entry.getName()).normalize();
-                if (!out.startsWith(root)) throw new IOException("zip entry escapes target: " + entry.getName());
-                if (entry.isDirectory()) {
+                String entryName = entry.getName().replace('\\', '/');
+                Path out = root.resolve(entryName).normalize();
+                if (!out.startsWith(root)) throw new IOException("zip entry escapes target: " + entryName);
+                if (entry.isDirectory() || entryName.endsWith("/")) {
                     java.nio.file.Files.createDirectories(out);
                     continue;
                 }

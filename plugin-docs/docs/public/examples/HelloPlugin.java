@@ -3,7 +3,6 @@ import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import tcraft.api.CommandContext;
-import tcraft.api.PageView;
 import tcraft.api.PluginContext;
 import tcraft.api.TcraftPlugin;
 import tcraft.api.Widgets;

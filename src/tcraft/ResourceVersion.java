@@ -133,12 +133,12 @@ public class ResourceVersion {
             url = "https://edge.forgecdn.net/files/" + r.id.substring(0, 4) + "/" + r.id.substring(4) + "/" + encoded;
         }
         if (!url.isEmpty()) {
-            r.downloadUrls.add(url.replace("-service.overwolf.wtf", ".forgecdn.net")
+            addDownloadUrl(r.downloadUrls, url.replace("-service.overwolf.wtf", ".forgecdn.net")
                     .replace("://edge.", "://mediafilez.").replace("://media.", "://mediafilez."));
-            r.downloadUrls.add(url.replace("://edge.", "://mediafilez.").replace("://media.", "://mediafilez."));
-            r.downloadUrls.add(url.replace("-service.overwolf.wtf", ".forgecdn.net"));
-            String direct = url.replace("://media.", "://edge.");
-            if (!r.downloadUrls.contains(direct)) r.downloadUrls.add(direct);
+            addDownloadUrl(r.downloadUrls, url.replace("://edge.", "://mediafilez.")
+                    .replace("://media.", "://mediafilez."));
+            addDownloadUrl(r.downloadUrls, url.replace("-service.overwolf.wtf", ".forgecdn.net"));
+            addDownloadUrl(r.downloadUrls, url.replace("://media.", "://edge."));
         }
         // relationType 3 是依赖
         for (Object d : Json.arr(data.get("dependencies"))) {
@@ -312,6 +312,14 @@ public class ResourceVersion {
             return Lang.tf("%d 年前", seconds / 86400 / 365);
         } catch (Exception e) {
             return "";
+        }
+    }
+
+    private static void addDownloadUrl(List<String> out, String url) {
+        for (String candidate : Mirrors.files(url)) {
+            if (candidate != null && !candidate.isEmpty() && !out.contains(candidate)) {
+                out.add(candidate);
+            }
         }
     }
 

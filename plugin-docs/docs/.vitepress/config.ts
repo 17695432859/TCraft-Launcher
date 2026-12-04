@@ -99,6 +99,13 @@ export default defineConfig({
       { text: '能力手册', link: '/capabilities' },
       { text: '示例', link: '/examples' },
       { text: '进阶参考', link: '/references' },
+      {
+        text: '法律',
+        items: [
+          { text: '用户协议', link: '/legal/terms' },
+          { text: '隐私政策', link: '/legal/privacy' }
+        ]
+      },
       { text: '官方网站', link: 'https://tcraft.pages.dev' }
     ],
 
@@ -126,6 +133,13 @@ export default defineConfig({
           { text: '完整示例与模板', link: '/examples' },
           { text: '进阶与参考资料', link: '/references' },
           { text: '常见问题', link: '/faq' }
+        ]
+      },
+      {
+        text: '法律',
+        items: [
+          { text: '用户协议', link: '/legal/terms' },
+          { text: '隐私政策', link: '/legal/privacy' }
         ]
       },
       {

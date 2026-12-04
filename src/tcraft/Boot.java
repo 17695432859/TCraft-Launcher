@@ -21,6 +21,10 @@ public final class Boot {
     }
 
     public static void main(String[] args) {
+        // 优先 IPv4，避免公共镜像域名解析到不可达 IPv6 时卡住几十秒
+        if (System.getProperty("java.net.preferIPv4Addresses") == null) {
+            System.setProperty("java.net.preferIPv4Addresses", "true");
+        }
         // 旧实例还在关窗口时先等它释放数据目录和锁 跨平台通用
         args = waitForPrevious(args);
         // 更新进程先替换文件 再拉起新版本

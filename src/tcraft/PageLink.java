@@ -171,7 +171,7 @@ public class PageLink implements Page {
         bar.setArcWidth(2);
         bar.setArcHeight(2);
 
-        Label text = Ui.label("联机基于 EasyTier 虚拟局域网（与陶瓦联机同一方案），房间内只有 Minecraft 的流量会被转发。\n"
+        Label text = Ui.label("联机基于 EasyTier 虚拟局域网，房间内只有 Minecraft 的流量会被转发。\n"
                 + "无需管理员权限；房主在单人游戏中「对局域网开放」后即可创建房间。", 13, Theme.gray2);
         text.setWrapText(true);
         text.setLineSpacing(4);
@@ -658,7 +658,7 @@ public class PageLink implements Page {
 
         // pasted code may flatten to one line; split on field labels, not line rest
         java.util.regex.Pattern label = java.util.regex.Pattern.compile(
-                "(?i)(房间|密钥|端口|节点\\s*ID|节点|版本|room|secret|port|node\\s*id|node|version)\\s*:\\s*");
+                "(?i)(房间|房間|密钥|密鑰|端口|連接埠|节点\\s*ID|節點\\s*ID|节点|節點|版本|room|secret|port|node\\s*id|node|version)\\s*:\\s*");
         java.util.regex.Matcher m = label.matcher(text);
         List<String> keys = new ArrayList<>();
         List<Integer> starts = new ArrayList<>();
@@ -675,18 +675,18 @@ public class PageLink implements Page {
                     .replaceAll("[\\s|｜,，;；]+$", "").trim()
                     .replaceAll("^[\"'“”]+|[\"'“”]+$", "");
             kv.put(switch (key) {
-                case "房间", "room" -> "n";
-                case "密钥", "secret" -> "s";
-                case "端口", "port" -> "p";
-                case "节点", "node" -> "a";
-                case "节点id", "nodeid" -> "id";
+                case "房间", "房間", "room" -> "n";
+                case "密钥", "密鑰", "secret" -> "s";
+                case "端口", "連接埠", "port" -> "p";
+                case "节点", "節點", "node" -> "a";
+                case "节点id", "節點id", "nodeid" -> "id";
                 default -> "v";
             }, value);
         }
 
         // The header carries the protocol version; parse it separately
         java.util.regex.Matcher head = java.util.regex.Pattern
-                .compile("(?i)(?:TCL联机码|TCL Link Code)\\s+(\\d+)").matcher(text);
+                .compile("(?i)(?:TCL联机码|TCL聯機碼|TCL Link Code)\\s+(\\d+)").matcher(text);
         if (head.find()) kv.putIfAbsent("v", head.group(1));
 
         if (kv.isEmpty()) {
@@ -1168,14 +1168,15 @@ public class PageLink implements Page {
     private static String buildLinkCode() {
         StringBuilder sb = new StringBuilder();
         boolean en = Lang.mode == 1;
-        sb.append(en ? "TCL Link Code " : "TCL联机码 ").append(LINK_CODE_VERSION).append('\n');
-        sb.append(en ? "room: " : "房间：").append(networkName).append('\n');
-        sb.append(en ? "secret: " : "密钥：").append(networkSecret).append('\n');
-        sb.append(en ? "port: " : "端口：").append(serverPort).append('\n');
+        boolean tw = Lang.mode == 2;
+        sb.append(en ? "TCL Link Code " : tw ? "TCL聯機碼 " : "TCL联机码 ").append(LINK_CODE_VERSION).append('\n');
+        sb.append(en ? "room: " : tw ? "房間：" : "房间：").append(networkName).append('\n');
+        sb.append(en ? "secret: " : tw ? "密鑰：" : "密钥：").append(networkSecret).append('\n');
+        sb.append(en ? "port: " : tw ? "連接埠：" : "端口：").append(serverPort).append('\n');
         if (selectedNode != null && !selectedNode.isEmpty()) {
-            sb.append(en ? "node: " : "节点：").append(selectedNode).append('\n');
+            sb.append(en ? "node: " : tw ? "節點：" : "节点：").append(selectedNode).append('\n');
         }
-        sb.append(en ? "nodeid: " : "节点ID：").append(Math.max(0, discoverNodeId));
+        sb.append(en ? "nodeid: " : tw ? "節點ID：" : "节点ID：").append(Math.max(0, discoverNodeId));
         return sb.toString();
     }
 

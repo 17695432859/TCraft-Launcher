@@ -847,9 +847,9 @@ public class PageInstance implements Page {
                     }
                 } else if (mac) {
                     link = uniquePath(desktop, baseName, ".command");
-                    // exec 仅查 PATH 须用绝对路径
+                    // 用 sh 调脚本，避免发布包下载后丢失可执行位
                     String run = script != null
-                            ? shellQuote(script.toAbsolutePath().toString())
+                            ? "/bin/sh " + shellQuote(script.toAbsolutePath().toString())
                             : shellQuote(javaExe) + " -jar " + shellQuote(jar.toAbsolutePath().toString());
                     java.nio.file.Files.writeString(link,
                             "#!/bin/sh\ncd " + shellQuote(appDir.toString())
@@ -861,7 +861,7 @@ public class PageInstance implements Page {
                     link = uniquePath(desktop, baseName, ".desktop");
                     java.nio.file.Path icon = Resources.iconFile("icon-256.png");
                     String run = script != null
-                            ? desktopQuote(script.toString())
+                            ? "/bin/sh " + desktopQuote(script.toString())
                             : desktopQuote(javaExe) + " -jar " + desktopQuote(jar.toString());
                     String entry = "[Desktop Entry]\nType=Application\nName=" + desktopText(baseName) + "\n"
                             + "Exec=" + run + " --launch-instance "
@@ -1059,9 +1059,6 @@ public class PageInstance implements Page {
         java.nio.file.Path versions = gameDir.resolve("versions");
         if (!java.nio.file.Files.isDirectory(versions)) return "";
         String folderKey = gameDir.toAbsolutePath().normalize().toString();
-        boolean windows = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("windows");
-        boolean caseInsensitiveFs = windows
-                || System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
         try (var stream = java.nio.file.Files.list(versions)) {
             stream.limit(10000).filter(java.nio.file.Files::isDirectory).forEach(dir -> {
                 String name = dir.getFileName().toString();
@@ -1070,9 +1067,7 @@ public class PageInstance implements Page {
                 for (Data.Instance i : data.instances) {
                     String folder = i.folder == null || i.folder.isEmpty() ? "" : java.nio.file.Paths.get(i.folder)
                             .toAbsolutePath().normalize().toString();
-                    // Windows and macOS filesystems are usually case-insensitive
-                    if ((caseInsensitiveFs ? folder.equalsIgnoreCase(folderKey) : folder.equals(folderKey))
-                            && (i.name.equals(name) || name.equals(i.version))) exists = true;
+                    if (Data.samePath(folder, folderKey) && (i.name.equals(name) || name.equals(i.version))) exists = true;
                 }
                 if (exists) return;
                 String lower = name.toLowerCase(java.util.Locale.ROOT);
@@ -1164,13 +1159,10 @@ public class PageInstance implements Page {
             return;
         }
         String path = target.toAbsolutePath().normalize().toString();
-        boolean windows = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("windows");
-        boolean caseInsensitiveFs = windows
-                || System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac");
         Data.FolderItem existing = null;
         for (Data.FolderItem folder : data.folders) {
             String known = java.nio.file.Paths.get(folder.path).toAbsolutePath().normalize().toString();
-            if (caseInsensitiveFs ? known.equalsIgnoreCase(path) : known.equals(path)) {
+            if (Data.samePath(known, path)) {
                 existing = folder;
                 break;
             }

@@ -92,9 +92,23 @@ public final class Lang {
 
     public static String t(String zh) {
         if (mode == 0 || zh == null) return zh;
-        String[] v = TABLE.get(zh);
+        String[] v = lookup(zh);
         if (v == null) return zh;
         return mode == 1 ? v[0] : v[1];
+    }
+
+    private static String[] lookup(String zh) {
+        String[] v = TABLE.get(zh);
+        if (v != null) return v;
+        String normalized = zh.replace("\r\n", "\n").replace('\r', '\n')
+                .replace('\u00A0', ' ');
+        if (!normalized.equals(zh)) {
+            v = TABLE.get(normalized);
+            if (v != null) return v;
+        }
+        String trimmed = normalized.strip();
+        if (!trimmed.equals(normalized)) v = TABLE.get(trimmed);
+        return v;
     }
 
     public static String tf(String zh, Object... args) {
@@ -108,39 +122,6 @@ public final class Lang {
             } catch (Exception ignored) {
                 return zh;
             }
-        }
-    }
-
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    public static void localize(javafx.scene.Node node) {
-        if (node == null || mode == 0) return;
-        if (node instanceof javafx.scene.control.Labeled l) {
-            String s = l.getText();
-            if (s != null && !s.isEmpty()) l.setText(t(s));
-        } else if (node instanceof javafx.scene.text.Text tx) {
-            String s = tx.getText();
-            if (s != null && !s.isEmpty()) tx.setText(t(s));
-        }
-        if (node instanceof javafx.scene.control.ComboBox<?> combo) {
-            javafx.collections.ObservableList items = combo.getItems();
-            for (int i = 0; i < items.size(); i++) {
-                Object item = items.get(i);
-                if (item instanceof String s) {
-                    String translated = t(s);
-                    if (!translated.equals(s)) items.set(i, translated);
-                }
-            }
-        }
-        if (node instanceof javafx.scene.control.TextInputControl c) {
-            String hint = c.getPromptText();
-            if (hint != null && !hint.isEmpty()) c.setPromptText(t(hint));
-        }
-        Object tip = node.getProperties().get("tclTooltip");
-        if (tip instanceof javafx.scene.control.Tooltip tt) {
-            tt.setText(t(tt.getText()));
-        }
-        if (node instanceof javafx.scene.Parent p) {
-            for (javafx.scene.Node child : p.getChildrenUnmodifiable()) localize(child);
         }
     }
 

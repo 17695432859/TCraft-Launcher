@@ -208,13 +208,16 @@ public final class Ui {
             setBorder(glassBorder(14));
             setAlignment(Pos.TOP_LEFT);
             setMaxWidth(Double.MAX_VALUE);
+            setMinWidth(0);
             // clip 会裁掉 DropShadow
 
             VBox root = new VBox();
             root.setMaxWidth(Double.MAX_VALUE);
+            root.setMinWidth(0);
             header = new HBox(8);
             header.setAlignment(Pos.CENTER_LEFT);
             header.setMaxWidth(Double.MAX_VALUE);
+            header.setMinWidth(0);
             header.setPadding(new Insets(12, 15, 10, 15));
             titleLabel = bold(title, 13, Theme.text);
             chevron = Theme.icon("chevron-down", 14, Theme.text);
@@ -224,6 +227,7 @@ public final class Ui {
             header.getChildren().addAll(titleLabel, sp, chevron);
             content = new VBox();
             content.setMaxWidth(Double.MAX_VALUE);
+            content.setMinWidth(0);
             content.setPadding(new Insets(0, 15, 14, 15));
             root.getChildren().addAll(header, content);
             if (title.isEmpty()) {
@@ -1360,7 +1364,6 @@ public final class Ui {
             check.setVisible(selected);
             title.setTextFill(selected ? Theme.accent : Theme.text);
             info.setTextFill(selected ? Theme.accentLight : Theme.gray2);
-            if (icon != null) tint(icon, selected ? Theme.accent : Theme.text);
             boolean always = Data.get().getBool("UiListButtonsAlwaysShow", false);
             for (Node n : actions) {
                 n.setOpacity(hover || always ? 1 : 0);

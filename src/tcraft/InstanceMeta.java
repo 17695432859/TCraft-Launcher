@@ -214,7 +214,7 @@ public final class InstanceMeta {
     private static String localLogo(Data.Instance ins) {
         Path dir = versionDir(ins);
         if (dir == null || !Files.isDirectory(dir)) return "";
-        String[] names = {"TCL/Logo.png", "TCL/logo.png", "PCL/Logo.png", "PCL/logo.png",
+        String[] names = {"TCL/Logo.png", "TCL/logo.png",
                 "icon.png", "pack.png", "logo.png"};
         for (String name : names) {
             Path file = dir.resolve(name).normalize();

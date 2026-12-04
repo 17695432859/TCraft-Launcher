@@ -23,6 +23,9 @@ obj/
 # 运行与日志
 *.log
 hs_err_pid*
+*.mdmp
+*.hprof
+*.dmp
 .tcl/
 .tcraft-launcher-javafx/
 config.properties

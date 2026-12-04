@@ -13,7 +13,7 @@ import java.io.InputStream;
 
 import javax.imageio.ImageIO;
 
-// 仅首启或修复运行库时显示
+// 仅在首次启动或补齐运行库时显示
 public final class StartupWindow {
 
     private static final int W = 460;
@@ -22,10 +22,18 @@ public final class StartupWindow {
     private static final Color TEXT = new Color(0x34, 0x3d, 0x4a);
     private static final Color GRAY = new Color(0x73, 0x73, 0x73);
     private static final Color TRACK = new Color(0xe6, 0xe8, 0xeb);
-    private static final Font FONT_LOGO = new Font("Microsoft YaHei UI", Font.BOLD, 20);
-    private static final Font FONT_TITLE = new Font("Microsoft YaHei UI", Font.BOLD, 17);
-    private static final Font FONT_STATUS = new Font("Microsoft YaHei UI", Font.PLAIN, 12);
-    private static final Font FONT_PCT = new Font("Microsoft YaHei UI", Font.PLAIN, 11);
+    private static final String UI_FONT = uiFontFamily();
+    private static final Font FONT_LOGO = new Font(UI_FONT, Font.BOLD, 20);
+    private static final Font FONT_TITLE = new Font(UI_FONT, Font.BOLD, 17);
+    private static final Font FONT_STATUS = new Font(UI_FONT, Font.PLAIN, 12);
+    private static final Font FONT_PCT = new Font(UI_FONT, Font.PLAIN, 11);
+
+    private static String uiFontFamily() {
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        if (os.contains("mac") || os.contains("darwin")) return "PingFang SC";
+        if (os.contains("windows")) return "Microsoft YaHei UI";
+        return "Noto Sans CJK SC";
+    }
 
     private final Window window;
     private final Panel panel;

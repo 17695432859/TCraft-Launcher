@@ -27,7 +27,7 @@ final class SmoothScroll {
     private static final Object KEY = new Object();
     private static final Object WHEEL_KEY = new Object();
 
-    // Cap each wheel event at 32 px; high-resolution wheels can otherwise skip a screen
+    // Base cap per wheel event; the user scroll-speed setting scales this cap too
     static final double DEFAULT_WHEEL_SPEED = 1.0;
 
     private static final double MAX_WHEEL_STEP = 32.0;
@@ -117,7 +117,10 @@ final class SmoothScroll {
 
     private double wheelSpeed() {
         Object v = pane.getProperties().get(WHEEL_KEY);
-        return v instanceof Double d && d > 0 ? d : DEFAULT_WHEEL_SPEED;
+        double base = v instanceof Double d && d > 0 ? d : DEFAULT_WHEEL_SPEED;
+        int percent = Data.get().getInt("UiScrollWheelSpeed", 100);
+        double scale = Math.max(0.25, Math.min(3.0, percent / 100.0));
+        return base * scale;
     }
 
     private void onScroll(ScrollEvent e) {
@@ -132,7 +135,8 @@ final class SmoothScroll {
         }
         boolean gesture = e.isDirect() || e.getTouchCount() > 0 || e.isInertia();
         double speed = wheelSpeed();
-        double limit = gesture ? MAX_GESTURE_STEP : MAX_WHEEL_STEP;
+        double limit = (gesture ? MAX_GESTURE_STEP : MAX_WHEEL_STEP)
+                * Math.max(0.5, Math.min(3.0, speed));
         double px = limitStep(-dx * speed, limit);
         double py = limitStep(-dy * speed, limit);
         if (py != 0 && overflow(false) <= 0.5 && overflow(true) > 0.5) {
@@ -174,6 +178,7 @@ final class SmoothScroll {
     }
 
     private static boolean instant() {
+        if (!Data.get().getBool("UiScrollSmooth", true)) return true;
         return Data.get().getInt("UiAnimSpeed", 100) <= 0;
     }
 

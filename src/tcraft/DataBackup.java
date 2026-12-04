@@ -133,7 +133,7 @@ public final class DataBackup {
         });
     }
 
-    // 不依赖窗口，便于在隔离目录里直接验证导出结果
+    // 不创建或依赖窗口，可在无界面环境导出
     static ZipInfo exportArchive(Path base, Path target, Path part, Progress progress) throws IOException {
         Files.deleteIfExists(part);
         List<Path> files = collect(base, target, part);
@@ -240,7 +240,7 @@ public final class DataBackup {
         });
     }
 
-    // 解压到 data/ 子目录并写导入标记，不负责重启，便于隔离验证
+    // 解压到 data/ 子目录并写导入标记；重启由 Boot 读取标记处理
     static void extractArchive(Path zip, ZipInfo info, Path staging, Progress progress) throws IOException {
         Path dataRoot = staging.resolve("data").toAbsolutePath().normalize();
         Files.createDirectories(dataRoot);

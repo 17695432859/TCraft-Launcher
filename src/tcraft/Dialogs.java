@@ -498,7 +498,7 @@ public final class Dialogs {
         TextField email = Ui.field("用户名");
         email.setPrefHeight(32);
         PasswordField password = new PasswordField();
-        password.setPromptText("密码");
+        password.setPromptText(Lang.t("密码"));
         password.setFont(Theme.font(13));
         password.setPrefHeight(32);
         final StackPane[] lRef = new StackPane[1];
@@ -690,7 +690,7 @@ public final class Dialogs {
         TextField email = Ui.field("用户名");
         email.setPrefHeight(32);
         PasswordField password = new PasswordField();
-        password.setPromptText("密码");
+        password.setPromptText(Lang.t("密码"));
         password.setFont(Theme.font(13));
         password.setPrefHeight(32);
         Label link = Ui.label("注册账号", 12, Theme.accentDark);
@@ -1105,8 +1105,8 @@ public final class Dialogs {
             case 4 -> {
                 hide(inputArea);
                 javafx.stage.FileChooser chooser = new javafx.stage.FileChooser();
-                chooser.setTitle("选择皮肤图片");
-                chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter("皮肤图片文件", "*.png"));
+                chooser.setTitle(Lang.t("选择皮肤图片"));
+                chooser.getExtensionFilters().add(new javafx.stage.FileChooser.ExtensionFilter(Lang.t("皮肤图片文件"), "*.png"));
                 java.io.File file = chooser.showOpenDialog(stage);
                 if (file == null) {
                     type[0] = prev;

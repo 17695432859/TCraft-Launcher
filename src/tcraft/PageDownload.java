@@ -291,7 +291,7 @@ public class PageDownload implements Page {
         selectIcon.getChildren().add(Ui.image("Grass.png", 30, 30, true));
 
         selectNameField = new TextField();
-        selectNameField.setPromptText("实例名称（必填）");
+        selectNameField.setPromptText(Lang.t("实例名称（必填）"));
         selectNameField.setFont(Theme.font(15));
         selectNameField.setStyle("-fx-background-color: transparent;"
                 + "-fx-font-size: 15; -fx-font-weight: bold; -fx-padding: 2 4 2 4;"
@@ -981,8 +981,13 @@ public class PageDownload implements Page {
         search.setMinWidth(0);
         Label nameLabel = Ui.label("名称", 13, Theme.text);
         Label srcLabel = Ui.label("来源", 13, Theme.text);
-        ComboBox<String> sourceCombo = Ui.combo(new String[]{"全部", "CurseForge", "Modrinth"},
-                Math.max(0, Math.min(2, Data.get().getInt("ToolDownloadMod", 0))));
+        ComboBox<String> sourceCombo;
+        if ("世界".equals(category)) {
+            sourceCombo = Ui.combo(new String[]{"CurseForge"}, 0);
+        } else {
+            sourceCombo = Ui.combo(new String[]{"全部", "CurseForge", "Modrinth"},
+                    Math.max(0, Math.min(2, Data.get().getInt("ToolDownloadMod", 0))));
+        }
         sourceCombo.setMaxWidth(Double.MAX_VALUE);
 
         Label verLabel = Ui.label("版本", 13, Theme.text);
@@ -1209,6 +1214,12 @@ public class PageDownload implements Page {
         }
     }
 
+    static void clearAllResourceCache() {
+        synchronized (RESOURCE_CACHE) {
+            RESOURCE_CACHE.clear();
+        }
+    }
+
     private static java.util.List<Resource> cacheGet(String key) {
         java.util.List<Resource> list = RESOURCE_CACHE.get(key);
         return list == null ? null : new java.util.ArrayList<>(list);
@@ -1254,6 +1265,8 @@ public class PageDownload implements Page {
                 source, resourcePage, version, loader == null ? "" : loader, tagIdx);
         final java.util.List<Resource> cached = cacheGet(cacheId);
         final boolean cacheHit = cached != null && !cached.isEmpty();
+        final boolean slowWorld = "世界".equals(category) && CurseForge.apiKey().isEmpty();
+        if (slowWorld && !cacheHit) status.setText(Lang.t("正在从 CurseForge 加载世界资源…"));
         if (!"download".equals(win.currentKey) || !category.equals(data.downloadCategory)) {
             return;
         }
@@ -1295,7 +1308,10 @@ public class PageDownload implements Page {
             RESOURCE_ACTIVE = pageWorker;
             try {
             final ZhEngine.Plan plan = ZhEngine.plan(query, projectType);
-            final String apiQuery = plan == null ? query : plan.englishQuery;
+            final boolean needsEngine = plan == null && ZhEngine.chineseUi()
+                    && !ZhEngine.installed() && ZhEngine.hasHan(query);
+            // 没装引擎时中文原样发给 CurseForge/Modrinth 只会得到空列表，先显示热门内容并提示下载。
+            final String apiQuery = plan == null ? (needsEngine ? "" : query) : plan.englishQuery;
             List<Resource> list = java.util.Collections.synchronizedList(new ArrayList<>());
             if (cacheHit) list.addAll(cached);
             String[] err = new String[2];
@@ -1392,7 +1408,7 @@ public class PageDownload implements Page {
                         list.addAll(got);
                     } catch (Exception e) {
                         err[1] = e.getMessage() == null ? "网络错误" : e.getMessage();
-                        CURSEFORGE_RETRY_AT = System.currentTimeMillis() + 5L * 60L * 1000L;
+                        CURSEFORGE_RETRY_AT = System.currentTimeMillis() + 30_000L;
                     } finally {
                         if (permit) RESOURCE_NET.release();
                         cfDone.set(true);
@@ -1402,8 +1418,9 @@ public class PageDownload implements Page {
                 });
             }
             try {
-                // 首个源返回后只给另一源短暂合并窗口，慢源不再拖住整页结果
-                if (!first.await(8, java.util.concurrent.TimeUnit.SECONDS)) {
+                // 首个源返回后只给另一源短暂合并窗口，慢源不再拖住整页结果。
+                // 世界分类只有 CurseForge，公共镜像冷请求约 20 秒，必须单独放宽等待。
+                if (!first.await(slowWorld ? 24 : 8, java.util.concurrent.TimeUnit.SECONDS)) {
                     latch.await(4, java.util.concurrent.TimeUnit.SECONDS);
                 } else if (list.isEmpty()) {
                     latch.await(6, java.util.concurrent.TimeUnit.SECONDS);
@@ -1483,10 +1500,15 @@ public class PageDownload implements Page {
                     }
                     if (fList.isEmpty()) {
                         // fError 查表回退
-                        status.setText(fError == null
+                        status.setText(needsEngine ? Lang.t("中文搜索需要中文引擎")
+                                : slowWorld && fError != null
+                                ? Lang.t("CurseForge 公共镜像超时，可在设置 → 网络填写 API Key 后重试。")
+                                : fError == null
                                 ? Lang.t(resourcePage == 0 ? "该分类暂无资源" : "没有更多结果")
                                 : Lang.tf("无法获取%s列表：", Lang.t(category)) + Lang.t(fError));
-                        String empty = fError != null ? Lang.t(fError)
+                        String empty = needsEngine ? Lang.t("请先下载中文引擎，或改用英文关键词。")
+                                : slowWorld && fError != null ? Lang.t("公共镜像较慢，请重试或配置 API Key。")
+                                : fError != null ? Lang.t(fError)
                                 : plan != null ? Lang.t("中文引擎未找到匹配，试试英文名或换个说法。")
                                 : Lang.t("换个关键词或放宽筛选试试。");
                         rows.getChildren().setAll(Ui.label(empty, 12.5, Theme.gray2));
@@ -1495,7 +1517,9 @@ public class PageDownload implements Page {
                         pageLab.setText(String.valueOf(resourcePage + 1));
                         return;
                     }
-                    status.setText((query.isEmpty()
+                    status.setText(needsEngine
+                            ? Lang.t("中文引擎未安装，已显示热门内容。")
+                            : (query.isEmpty()
                             ? Lang.tf("%s · 按下载量", Lang.t(category))
                             : "「" + query + "」" + (plan == null ? "" : " · " + Lang.t("中文引擎")))
                             + Lang.tf(" · 第 %d 页（%d）", resourcePage + 1, fList.size()));
@@ -1568,9 +1592,14 @@ public class PageDownload implements Page {
         return r;
     }
 
+    private static String displayName(Resource r) {
+        if (!ZhEngine.installed() || r.zhName == null || r.zhName.isEmpty()) return r.name;
+        return r.zhName;
+    }
+
     private Node resourceRow(Resource r) {
         Node icon = iconNode(r, 30);
-        String title = r.zhName == null || r.zhName.isEmpty() ? r.name : r.zhName;
+        String title = displayName(r);
         String sub = r.desc.isEmpty() ? Lang.tf("下载量 %s", r.downloads) : r.desc;
         if (!title.equals(r.name)) sub = r.name + " · " + sub;
         Ui.ListItem row = new Ui.ListItem(icon, title, sub, 46);
@@ -1585,7 +1614,7 @@ public class PageDownload implements Page {
                 ? String.valueOf(r.cfId)
                 : (r.pid.isEmpty() ? r.slug : r.pid);
         info.slug = r.slug;
-        info.name = r.zhName == null || r.zhName.isEmpty() ? r.name : r.zhName;
+        info.name = displayName(r);
         info.desc = r.desc;
         info.icon = r.icon;
         info.website = r.website;
@@ -1749,7 +1778,7 @@ public class PageDownload implements Page {
             case "数据包" -> "datapack";
             case "资源包" -> "resourcepack";
             case "光影包" -> "shader";
-            case "世界" -> "map";
+            case "世界" -> "world";
             default -> "mod";
         };
     }

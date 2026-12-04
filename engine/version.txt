@@ -3,4 +3,4 @@ file=zh-engine.tsv.gz
 size=468926
 sha256=c61711ce0a6b354e894b3fa383126b682d97abc801172d3830e2c898ff412c77
 updated=2026-12-03
-notes=补充 PCL 别名、检索词并去重
+notes=补充检索别名并去重

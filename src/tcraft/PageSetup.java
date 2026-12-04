@@ -591,7 +591,7 @@ public class PageSetup implements Page {
         TextField customPeer = textRow(conn, "自定义节点", "tcp://mc.yqst.top:11010,tcp://225284.xyz:11010",
                 data.get("LinkCustomPeer", ""), s -> data.set("LinkCustomPeer", s));
         comboRow(conn, "节点", new String[]{
-                "自动选择", "etnode（陶瓦官方节点）", "225284.xyz（上海）",
+                "自动选择", "etnode（公共节点）", "225284.xyz（上海）",
                 "et1.fuis.top（武汉）", "自定义（见上方输入框）"},
                 data.getInt("LinkPeer", 0), i -> {
                     data.set("LinkPeer", i);
@@ -699,6 +699,14 @@ public class PageSetup implements Page {
         sliderRow(detail, "动画速度", 0, 200, data.getInt("UiAnimSpeed", 100), v -> {
             data.set("UiAnimSpeed", v.intValue());
         }, "%");
+        sliderRow(detail, "滚轮 / 列表滚动速度", 25, 300, data.getInt("UiScrollWheelSpeed", 100), v -> {
+            data.set("UiScrollWheelSpeed", v.intValue());
+        }, "%");
+        Ui.Check smoothScroll = Ui.checkBox("启用平滑滚动", false);
+        smoothScroll.setSelected(data.getBool("UiScrollSmooth", true));
+        smoothScroll.setOnAction(() -> data.set("UiScrollSmooth", smoothScroll.isSelected()));
+        detail.add(smoothScroll);
+        detail.add(Ui.label("速度作用于页面、列表和弹窗；关闭平滑滚动后滚轮直接定位。", 12, Theme.gray3));
         Ui.Check badge = Ui.checkBox("在标题栏显示账户头像与名字", false);
         badge.setSelected(data.getBool("UiTitleAccountBadge", true));
         badge.setOnAction(() -> {
@@ -1611,9 +1619,12 @@ public class PageSetup implements Page {
         FileChooser chooser = new FileChooser();
         chooser.setTitle(Lang.t("选择 Java 可执行文件"));
         boolean winOs = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("windows");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Java 可执行文件"),
-                winOs ? new String[]{"javaw.exe", "java.exe"} : new String[]{"java"}));
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("所有文件"), "*.*"));
+        // macOS/Linux 的 java 没有扩展名，加扩展名过滤器会把真正的可执行文件藏掉
+        if (winOs) {
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Java 可执行文件"),
+                    new String[]{"javaw.exe", "java.exe"}));
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("所有文件"), "*.*"));
+        }
         File file = chooser.showOpenDialog(win.stage);
         if (file == null) return;
         // 探测整段放后台
@@ -2283,6 +2294,42 @@ public class PageSetup implements Page {
             updateUrl.setDisable(chosenMode != 7);
         });
         update.add(Ui.hint("默认自动测速选最快节点；只影响版本号与更新日志的读取；点「前往下载」统一跳官网，由用户自己选节点下载。", 0));
+
+        Ui.Card engine = addCard(page, "中文引擎");
+        boolean engineInstalled = ZhEngine.installed();
+        Label engineState = Ui.label(engineInstalled
+                        ? Lang.t("已安装") + " · v" + ZhEngine.version()
+                        : Lang.t("未安装"), 12.5, engineInstalled ? Theme.accentDark : Theme.gray2);
+        engine.add(Ui.settingRow("状态", engineState));
+        ComboBox<String> engineSource = Ui.combo(
+                ZhEngineInstaller.sourceNames(), ZhEngineInstaller.sourceIndex());
+        engineSource.setPrefWidth(240);
+        engineSource.setOnAction(e -> {
+            int index = engineSource.getSelectionModel().getSelectedIndex();
+            if (index >= 0) ZhEngineInstaller.selectSource(index);
+        });
+        engine.add(Ui.settingRow("下载源", engineSource));
+        Label engineHint = Ui.label("自动测速会并发检查全部引擎源，选响应最快的下载；"
+                + "也可以指定单一源，指定源失败时请切换其他源。", 12, Theme.gray3);
+        engineHint.setWrapText(true);
+        engine.add(engineHint);
+        FlowPane engineActions = new FlowPane(10, 10);
+        engineActions.getChildren().add(Ui.button(engineInstalled ? "检查更新" : "下载引擎",
+                Ui.BTN_HIGHLIGHT, () -> ZhEngineInstaller.check(win, true, () -> win.refreshRight(false))));
+        if (engineInstalled) {
+            engineActions.getChildren().add(Ui.button("删除本地引擎", Ui.BTN_RED, () ->
+                    Dialogs.confirm(win, "删除本地引擎", "删除后中文搜索将不可用，可随时重新下载。", () -> {
+                        if (ZhEngine.uninstall()) {
+                            PageDownload.clearAllResourceCache();
+                            ZhEngineInstaller.resetPrompt();
+                            win.toast("已删除本地引擎", "", 1);
+                        } else {
+                            win.toast("删除失败", "请关闭占用引擎文件的程序后重试", 2);
+                        }
+                        win.refreshRight(false);
+                    }, true)));
+        }
+        engine.add(engineActions);
 
         Ui.Card mirror = addCard(page, "资源镜像");
         TextField mirrorUrl = textRow(mirror, "镜像地址", "https://mod.mcimirror.top",
