@@ -29,6 +29,8 @@ public final class ZhEngine {
         final String zh;
         final String en;
         final String key;
+        final String slugKey;
+        final String enKey;
         final boolean direct;
 
         Project(String type, String slug, String zh, String en, boolean direct) {
@@ -37,6 +39,8 @@ public final class ZhEngine {
             this.zh = zh;
             this.en = en;
             this.key = normKey(zh);
+            this.slugKey = normKey(slug);
+            this.enKey = normKey(en);
             this.direct = direct;
         }
     }
@@ -82,6 +86,8 @@ public final class ZhEngine {
     private static volatile boolean warming;
     private static volatile int maxKey = 1;
     private static volatile int version;
+    // -1 unknown, 0 not installed, 1 installed
+    private static volatile int installedState = -1;
 
     public static Path dir() {
         return Resources.home().resolve("engine");
@@ -100,9 +106,13 @@ public final class ZhEngine {
     }
 
     public static boolean installed() {
+        int state = installedState;
+        if (state >= 0) return state == 1;
         // 旧版本更新时可能只留下词库或 version.txt，meta 缺失不应让整份中文失效。
-        return Files.isRegularFile(dataFile())
+        boolean ok = Files.isRegularFile(dataFile())
                 && (Files.isRegularFile(metaFile()) || Files.isRegularFile(dir().resolve("version.txt")));
+        installedState = ok ? 1 : 0;
+        return ok;
     }
 
     public static int version() {
@@ -150,6 +160,7 @@ public final class ZhEngine {
             loaded = false;
             warming = false;
             version = 0;
+            installedState = -1;
             TERMS.clear();
             NAMES.clear();
             SLUGS.clear();
@@ -384,8 +395,8 @@ public final class ZhEngine {
         Project exact = NAMES.get(key);
         if (exact != null && typeOk(exact, type)) {
             if (exact.direct) direct.add(exact);
-            boost.put(normKey(exact.slug), 1000);
-            boost.put(normKey(exact.en), 1000);
+            boost.put(exact.slugKey, 1000);
+            boost.put(exact.enKey, 1000);
         }
         Project best = exact != null && typeOk(exact, type) ? exact : null;
         int bestScore = best == null ? 0 : 2000;
@@ -416,21 +427,22 @@ public final class ZhEngine {
             if (p.key.length() > key.length()) {
                 score -= Math.min(8, p.key.length() - key.length());
             }
-            Integer old = boost.get(normKey(p.slug));
-            if (old == null || old < score) boost.put(normKey(p.slug), score);
-            Integer oldEn = boost.get(normKey(p.en));
-            if (oldEn == null || oldEn < score) boost.put(normKey(p.en), score);
+            Integer old = boost.get(p.slugKey);
+            if (old == null || old < score) boost.put(p.slugKey, score);
+            Integer oldEn = boost.get(p.enKey);
+            if (oldEn == null || oldEn < score) boost.put(p.enKey, score);
             if (score > bestScore) {
                 best = p;
                 bestScore = score;
             }
         }
         if (best != null && best != exact) {
-            boost.put(normKey(best.slug), Math.max(bestScore, 900));
-            boost.put(normKey(best.en), Math.max(bestScore, 900));
+            boost.put(best.slugKey, Math.max(bestScore, 900));
+            boost.put(best.enKey, Math.max(bestScore, 900));
         }
 
-        boolean wholeProject = best != null && best.key.contains(key);
+        // Only an exact project name replaces the whole query; a partial hit falls back to terms
+        boolean wholeProject = best != null && best.key.equals(key);
         if (wholeProject) {
             addPart(parts, best.en);
         } else {

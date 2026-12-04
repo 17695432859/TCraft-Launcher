@@ -24,6 +24,15 @@ public final class RemoteImages {
     private static final Map<String, Long> ACCESSED = new ConcurrentHashMap<>();
     private static final Map<String, Long> FAILED = new ConcurrentHashMap<>();
     private static final Map<String, List<Consumer<Image>>> WAITERS = new ConcurrentHashMap<>();
+    private static final Map<String, Path> FILE_CACHE = new ConcurrentHashMap<>();
+
+    // Thumbnail IO runs on its own pool instead of competing with download traffic
+    private static final java.util.concurrent.ExecutorService IMAGE_POOL =
+            java.util.concurrent.Executors.newFixedThreadPool(4, r -> {
+                Thread t = new Thread(r, "TCL-Image");
+                t.setDaemon(true);
+                return t;
+            });
 
     private static volatile Path diskDir;
     private static volatile boolean diskChecked;
@@ -31,6 +40,7 @@ public final class RemoteImages {
     public static void resetCacheDir() {
         diskDir = null;
         diskChecked = false;
+        FILE_CACHE.clear();
     }
 
     private static final long RETRY_AFTER_MS = 8_000;
@@ -116,7 +126,7 @@ public final class RemoteImages {
 
     private static void attemptLoad(String url, String key, int px, int attempt) {
         CompletableFuture
-                .supplyAsync(() -> readDisk(url), Http.pool())
+                .supplyAsync(() -> readDisk(url), IMAGE_POOL)
                 .thenCompose(disk -> {
                     if (disk != null && disk.length > 0) {
                         return CompletableFuture.completedFuture(Map.entry(disk, Boolean.TRUE));
@@ -195,12 +205,17 @@ public final class RemoteImages {
     }
 
     private static Path fileOf(String url) {
+        Path known = FILE_CACHE.get(url);
+        if (known != null) return known;
         Path d = dir();
         if (d == null) return null;
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-1");
             byte[] hash = md.digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return d.resolve(java.util.HexFormat.of().formatHex(hash));
+            Path f = d.resolve(java.util.HexFormat.of().formatHex(hash));
+            if (FILE_CACHE.size() > 4096) FILE_CACHE.clear();
+            FILE_CACHE.put(url, f);
+            return f;
         } catch (Exception e) {
             return null;
         }
@@ -246,7 +261,9 @@ public final class RemoteImages {
         Path f = fileOf(url);
         if (f == null) return null;
         try {
-            if (!Files.isRegularFile(f) || Files.size(f) == 0 || Files.size(f) > 2L * 1024 * 1024) return null;
+            java.nio.file.attribute.BasicFileAttributes attrs = Files.readAttributes(f,
+                    java.nio.file.attribute.BasicFileAttributes.class);
+            if (!attrs.isRegularFile() || attrs.size() == 0 || attrs.size() > 2L * 1024 * 1024) return null;
             try (java.io.InputStream in = Files.newInputStream(f)) {
                 return Io.read(in, 2L * 1024 * 1024);
             }
@@ -273,7 +290,7 @@ public final class RemoteImages {
     private static void prune(Path d) {
         if (d == null) return;
         try {
-            Http.pool().execute(() -> {
+            IMAGE_POOL.execute(() -> {
                 try {
                     // 无标记目录拒绝删除
                     if (!Data.hasCacheMarker(d.getParent())) return;

@@ -2350,6 +2350,20 @@ public final class MainWindow {
         bindBackToTop(right);
     }
 
+    private static final java.util.Map<String, Double> TEXT_WIDTHS = new java.util.HashMap<>();
+
+    private static double measureText(String value, javafx.scene.text.Font font) {
+        String key = font.getName() + '|' + font.getSize() + '|' + font.getStyle() + '|' + value;
+        Double cached = TEXT_WIDTHS.get(key);
+        if (cached != null) return cached;
+        Text probe = new Text(value);
+        probe.setFont(font);
+        double width = probe.getLayoutBounds().getWidth();
+        if (TEXT_WIDTHS.size() > 1024) TEXT_WIDTHS.clear();
+        TEXT_WIDTHS.put(key, width);
+        return width;
+    }
+
     private double fitLeftWidth(Node left, double declared) {
         if (left == null || declared <= 0 || declared > 220) return declared;
         List<Ui.ListItem> items = new ArrayList<>();
@@ -2359,9 +2373,7 @@ public final class MainWindow {
             if (item == null || item.title == null || !item.isVisible()) continue;
             String value = item.title.getText();
             if (value == null || value.isEmpty()) continue;
-            Text probe = new Text(value);
-            probe.setFont(item.title.getFont());
-            textWidth = Math.max(textWidth, probe.getLayoutBounds().getWidth());
+            textWidth = Math.max(textWidth, measureText(value, item.title.getFont()));
         }
         if (textWidth <= 0) return declared;
         double padding = 0;

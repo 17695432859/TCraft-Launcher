@@ -442,8 +442,10 @@ public final class Theme {
 
     private static Image cachedImage(Path p, int maxWidth, int maxHeight) {
         try {
-            if (Files.size(p) > 64L * 1024 * 1024) return null;
-            String key = p.toAbsolutePath() + "|" + Files.getLastModifiedTime(p).toMillis() + "|" + Files.size(p)
+            java.nio.file.attribute.BasicFileAttributes attrs = Files.readAttributes(p,
+                    java.nio.file.attribute.BasicFileAttributes.class);
+            if (!attrs.isRegularFile() || attrs.size() > 64L * 1024 * 1024) return null;
+            String key = p.toAbsolutePath() + "|" + attrs.lastModifiedTime().toMillis() + "|" + attrs.size()
                     + (maxWidth > 0 ? "|" + maxWidth + "x" + maxHeight : "");
             Image cached = IMAGE_CACHE.get(key);
             if (cached != null) return cached;

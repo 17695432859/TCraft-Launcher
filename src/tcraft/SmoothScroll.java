@@ -61,6 +61,11 @@ final class SmoothScroll {
     private List<EffectNode> effectCache;
     private final Map<Parent, ListChangeListener<Node>> effectWatchers = new HashMap<>();
     private PauseTransition warmDelay;
+    // Cache settings for 800ms so each frame does not touch Properties
+    private int animPercent = 100;
+    private int wheelPercent = 100;
+    private boolean smoothEnabled = true;
+    private long settingsAt;
 
     static void install(ScrollPane pane) {
         install(pane, DEFAULT_WHEEL_SPEED);
@@ -115,16 +120,25 @@ final class SmoothScroll {
         };
     }
 
+    private void refreshSettings() {
+        long now = System.currentTimeMillis();
+        if (now - settingsAt < 800) return;
+        settingsAt = now;
+        animPercent = Data.get().getInt("UiAnimSpeed", 100);
+        wheelPercent = Data.get().getInt("UiScrollWheelSpeed", 100);
+        smoothEnabled = Data.get().getBool("UiScrollSmooth", true);
+    }
+
     private double wheelSpeed() {
         Object v = pane.getProperties().get(WHEEL_KEY);
         double base = v instanceof Double d && d > 0 ? d : DEFAULT_WHEEL_SPEED;
-        int percent = Data.get().getInt("UiScrollWheelSpeed", 100);
-        double scale = Math.max(0.25, Math.min(3.0, percent / 100.0));
+        double scale = Math.max(0.25, Math.min(3.0, wheelPercent / 100.0));
         return base * scale;
     }
 
     private void onScroll(ScrollEvent e) {
         if (e.getEventType() != ScrollEvent.SCROLL || e.isConsumed()) return;
+        refreshSettings();
         if (insideNestedScroller(e.getTarget())) return;
         double dx = e.getDeltaX();
         double dy = e.getDeltaY();
@@ -177,9 +191,8 @@ final class SmoothScroll {
         return false;
     }
 
-    private static boolean instant() {
-        if (!Data.get().getBool("UiScrollSmooth", true)) return true;
-        return Data.get().getInt("UiAnimSpeed", 100) <= 0;
+    private boolean instant() {
+        return !smoothEnabled || animPercent <= 0;
     }
 
     private boolean queue(boolean horizontal, double delta) {
@@ -231,6 +244,7 @@ final class SmoothScroll {
             return;
         }
         if (restoreDelay != null) restoreDelay.stop();
+        refreshSettings();
         double dt = lastFrame == 0 ? 1.0 / 60 : Math.min(MAX_FRAME, (now - lastFrame) / 1e9);
         lastFrame = now;
         double omega = omega();
@@ -273,9 +287,8 @@ final class SmoothScroll {
         return true;
     }
 
-    private static double omega() {
-        int speed = Data.get().getInt("UiAnimSpeed", 100);
-        double scale = Math.min(1.6, Math.max(0.6, speed / 100.0));
+    private double omega() {
+        double scale = Math.min(1.6, Math.max(0.6, animPercent / 100.0));
         return OMEGA * scale;
     }
 
@@ -333,6 +346,8 @@ final class SmoothScroll {
     }
 
     private void suspendEffects() {
+        // Software rendering already drops shadows, walking the tree only costs frames
+        if (Performance.lowEnd()) return;
         if (effectsSuspended) {
             restartRestore();
             return;
@@ -346,6 +361,7 @@ final class SmoothScroll {
     }
 
     private void scheduleWarmScan() {
+        if (Performance.lowEnd()) return;
         if (effectsSuspended || effectCache != null) return;
         if (pane.getScene() == null || !pane.isVisible()) return;
         if (warmDelay == null) {

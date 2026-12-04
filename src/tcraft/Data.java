@@ -1221,6 +1221,16 @@ public final class Data {
     private final java.util.Timer saveTimer = new java.util.Timer("TCL-ConfigSave", true);
     private java.util.TimerTask saveTask;
     private boolean saveDirty;
+    private long changeSeq;
+    private final java.util.concurrent.atomic.AtomicBoolean saveQueued =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    // FX thread writes go through this queue; a toggle must not wait for disk and ACL work
+    private final java.util.concurrent.ExecutorService saveExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "TCL-ConfigWrite");
+                t.setDaemon(true);
+                return t;
+            });
 
     void setRuntime(String key, String value) {
         props.setProperty(key, clampValue(value));
@@ -1233,6 +1243,7 @@ public final class Data {
 
     public synchronized void set(String key, Object value) {
         props.setProperty(key, clampValue(value));
+        changeSeq++;
         saveDirty = true;
         if (saveTask != null) return;
         saveTask = new java.util.TimerTask() {
@@ -1244,11 +1255,14 @@ public final class Data {
         saveTimer.schedule(saveTask, 600);
     }
 
-    private synchronized void flushPendingSave() {
-        saveTask = null;
-        if (!saveDirty) return;
-        if (save()) saveDirty = false;
-        else if (saveTask == null) {
+    private void flushPendingSave() {
+        synchronized (this) {
+            saveTask = null;
+            if (!saveDirty) return;
+        }
+        if (writeNow()) return;
+        synchronized (this) {
+            if (saveTask != null || !saveDirty) return;
             saveTask = new java.util.TimerTask() {
                 @Override
                 public void run() {
@@ -1259,13 +1273,16 @@ public final class Data {
         }
     }
 
-    // 退出前同步落盘 不丢最后一次改动
-    public synchronized void flushSave() {
-        if (saveTask != null) {
-            saveTask.cancel();
-            saveTask = null;
+    // Synchronous write used on shutdown so the last change is not lost
+    public void flushSave() {
+        synchronized (this) {
+            if (saveTask != null) {
+                saveTask.cancel();
+                saveTask = null;
+            }
+            if (!saveDirty) return;
         }
-        if (saveDirty && save()) saveDirty = false;
+        writeNow();
     }
 
     public String instanceKey(String key) {
@@ -1500,8 +1517,62 @@ public final class Data {
     }
 
     private final Object saveWriteLock = new Object();
+    private long writtenSeq = -1;
 
-    public synchronized boolean save() {
+    // Defer FX-thread saves so toggles never wait on disk and ACL work
+    public boolean save() {
+        if (javafx.application.Platform.isFxApplicationThread()) {
+            scheduleSave();
+            return true;
+        }
+        return writeNow();
+    }
+
+    private void scheduleSave() {
+        synchronized (this) {
+            saveDirty = true;
+        }
+        if (!saveQueued.compareAndSet(false, true)) return;
+        try {
+            saveExecutor.execute(() -> {
+                try {
+                    // Coalesce bursts such as dragging a slider
+                    Thread.sleep(80);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                saveQueued.set(false);
+                boolean dirty;
+                synchronized (Data.this) {
+                    dirty = saveDirty;
+                }
+                if (dirty) writeNow();
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            saveQueued.set(false);
+        }
+    }
+
+    private boolean writeNow() {
+        byte[] payload;
+        long seq;
+        synchronized (this) {
+            payload = buildPayload();
+            if (payload == null) return false;
+            seq = changeSeq;
+        }
+        if (!writePayload(payload, seq)) return false;
+        boolean changed;
+        synchronized (this) {
+            changed = changeSeq != seq;
+            if (!changed) saveDirty = false;
+        }
+        // Changes arrived during the write, queue another pass
+        if (changed) scheduleSave();
+        return true;
+    }
+
+    private synchronized byte[] buildPayload() {
         byte[] payload;
         try {
             // 先取快照 FX 线程可能正在增删这些列表
@@ -1561,16 +1632,22 @@ public final class Data {
             payload = buf.toByteArray();
         } catch (IOException e) {
             Errors.error("保存配置失败（账户、实例与设置可能不会被保留）", e);
-            return false;
+            return null;
         } catch (RuntimeException e) {
             // 并发改动等 记日志不外抛
             Errors.error("保存配置时发生异常（本次改动可能未写入）", e);
-            return false;
+            return null;
         }
+        return payload;
+    }
+
+    private boolean writePayload(byte[] payload, long seq) {
         // saveWriteLock 只保证 .tmp 替换原子性
         Path tmp = null;
         try {
             synchronized (saveWriteLock) {
+                // A newer snapshot may land first; an older one must not roll it back
+                if (seq < writtenSeq) return true;
                 Files.createDirectories(configPath.getParent());
                 tmp = configPath.resolveSibling(configPath.getFileName() + ".tmp");
                 try (OutputStream out = privateOutput(tmp)) {
@@ -1583,6 +1660,7 @@ public final class Data {
                 } catch (java.nio.file.AtomicMoveNotSupportedException e) {
                     Files.move(tmp, configPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
+                writtenSeq = seq;
             }
             restrictPermissions(configPath);
         } catch (IOException e) {
@@ -1596,7 +1674,6 @@ public final class Data {
                 }
             }
         }
-        saveDirty = false;
         return true;
     }
 
@@ -1604,13 +1681,22 @@ public final class Data {
         for (String key : new ArrayList<>(props.stringPropertyNames())) {
             if (!key.startsWith(prefix)) continue;
             String tail = key.substring(prefix.length());
-            if (!tail.matches("\\d+")) continue;
+            if (!isDigits(tail)) continue;
             try {
                 if (Integer.parseInt(tail) >= keep) props.remove(key);
             } catch (NumberFormatException ignored) {
                 props.remove(key);
             }
         }
+    }
+
+    private static boolean isDigits(String text) {
+        if (text.isEmpty()) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
     }
 
     // 先按 600/仅当前用户建临时文件再写令牌 普通流会先按 umask 建 644

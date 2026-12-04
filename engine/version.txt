@@ -1,6 +1,6 @@
-version=8
+version=9
 file=zh-engine.tsv.gz
-size=468926
-sha256=c61711ce0a6b354e894b3fa383126b682d97abc801172d3830e2c898ff412c77
-updated=2026-12-03
-notes=补充检索别名并去重
+size=471645
+sha256=8300edf7b4031293efd045e2e8049adfd3f16aec241fbda77ab512b57d8f022e
+updated=2026-12-04
+notes=补充光影与热门模组中文名、常用游戏词
