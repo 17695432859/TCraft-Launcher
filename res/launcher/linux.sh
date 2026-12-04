@@ -1,5 +1,21 @@
 #!/bin/sh
+# 以 root 运行会把配置写进 /root 并留下无权限修改的文件
+if [ "$(id -u)" -eq 0 ]; then
+    echo "请不要用 sudo 运行本启动器，直接执行或用 sh 执行即可。" >&2
+    exit 1
+fi
+# 浏览器下载会丢掉可执行位 下次运行前补回
+if [ ! -x "$0" ]; then chmod +x "$0" 2>/dev/null || true; fi
 D="$(cd "$(dirname "$0")" && pwd)/.tcl"
+if ! mkdir -p "$D" 2>/dev/null; then
+    echo "启动器所在目录不可写，请移动到有写权限的目录后再运行。" >&2
+    exit 1
+fi
+if [ ! -w "$D" ]; then
+    echo "数据目录不可写：$D" >&2
+    echo "多为曾用 sudo 运行导致，可执行：sudo chown -R $(id -u):$(id -g) \"$D\"" >&2
+    exit 1
+fi
 java_major() {
     "$1" -version 2>&1 | awk -F'"' '/version/ { print $2; exit }' |
         awk -F. '{ if ($1 == "1") { gsub(/[^0-9].*/, "", $2); print $2 } else { gsub(/[^0-9].*/, "", $1); print $1 } }'

@@ -91,57 +91,79 @@ public final class Resources {
         if (explicit == null || explicit.trim().isEmpty()) explicit = System.getenv("TCRAFT_HOME");
         if (explicit != null && !explicit.trim().isEmpty()) {
             Path dir = Paths.get(explicit.trim()).toAbsolutePath().normalize();
-            try {
-                Files.createDirectories(dir);
-                if (Files.isWritable(dir)) {
-                    migrateLegacy(legacy, dir);
-                    return dir;
-                }
-            } catch (Exception ignored) {
-                // 外壳目录只读时退回用户目录
+            if (usableHome(dir)) {
+                migrateLegacy(legacy, dir);
+                return dir;
             }
-            return legacy;
         }
-        // 单 jar 与带壳版都落启动器旁 .tcl 目录只读时退回用户目录
+        // 单 jar 与带壳版都优先使用启动器旁的 .tcl；程序目录只读时才用用户目录
         Path portable = portableHome();
         if (portable != null) {
             migrateLegacy(legacy, portable);
             return portable;
         }
-        return legacy;
+        // 不再退回旧目录；用户目录下也只使用同名的 .tcl
+        Path fallback = Paths.get(System.getProperty("user.home"), ".tcl").toAbsolutePath().normalize();
+        if (usableHome(fallback)) {
+            migrateLegacy(legacy, fallback);
+            return fallback;
+        }
+        throw new IllegalStateException("无法创建数据目录：" + fallback);
+    }
+
+    private static boolean usableHome(Path dir) {
+        try {
+            Files.createDirectories(dir);
+            return Files.isDirectory(dir) && Files.isWritable(dir);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static Path portableHome() {
         try {
-            // 老用户沿用 ~/.tcraft-launcher-javafx 新安装才用启动器旁 .tcl
-            Path legacy = Paths.get(System.getProperty("user.home"), ".tcraft-launcher-javafx");
-            if (Files.isDirectory(legacy)) return null;
             if (jar() == null) return null;
             Path dir = appDir().resolve(".tcl");
             Files.createDirectories(dir);
-            return Files.isWritable(dir) ? dir : null;
+            if (Files.isWritable(dir)) return dir;
+            System.err.println("[TCL] 启动器目录不可写：" + dir);
+            return null;
         } catch (Exception e) {
+            System.err.println("[TCL] 无法使用启动器目录：" + e);
             return null;
         }
     }
 
     private static void migrateLegacy(Path legacy, Path target) {
-        Path marker = target.resolve(".migrated");
-        if (Files.exists(marker)) return;
         if (legacy.equals(target) || !Files.isDirectory(legacy)) return;
+        Path done = target.resolve(".tcl-ready");
         try {
             Files.createDirectories(target);
-            for (String name : new String[]{"config.properties", "i18n.txt"}) {
-                Path src = legacy.resolve(name);
-                Path dst = target.resolve(name);
-                if (Files.isRegularFile(src) && !Files.exists(dst)) {
-                    Files.copy(src, dst, StandardCopyOption.COPY_ATTRIBUTES);
+            // 已完整迁移过 不再读取旧目录
+            if (Files.isRegularFile(done)) return;
+            boolean complete = true;
+            try (java.nio.file.DirectoryStream<Path> list = Files.newDirectoryStream(legacy)) {
+                for (Path src : list) {
+                    String name = src.getFileName().toString();
+                    if ("log".equals(name) || "launcher.lock".equals(name) || ".migrated".equals(name)
+                            || "TCraftLauncher.jar".equals(name) || "update".equals(name)) continue;
+                    Path dst = target.resolve(name);
+                    if (Files.isDirectory(src)) {
+                        copyDir(src, dst);
+                        complete &= Files.isDirectory(dst);
+                    } else if (Files.isRegularFile(src)) {
+                        // 新目录已有配置时 旧配置不得覆盖
+                        if ("config.properties".equals(name) && Files.exists(dst)) {
+                            complete &= Files.isRegularFile(dst);
+                            continue;
+                        }
+                        Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING,
+                                StandardCopyOption.COPY_ATTRIBUTES);
+                        complete &= Files.isRegularFile(dst);
+                    }
                 }
             }
-            copyDir(legacy.resolve("option-presets"), target.resolve("option-presets"));
-            copyDir(legacy.resolve("skins"), target.resolve("skins"));
-            copyDir(legacy.resolve("icons"), target.resolve("icons"));
-            Files.writeString(marker, "migrated from " + legacy);
+            if (complete) Files.writeString(done, "1");
         } catch (Exception ignored) {
         }
     }

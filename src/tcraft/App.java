@@ -41,6 +41,7 @@ public class App extends Application {
             applyInitialTheme();
             // Data 就绪后重建带代理的客户端
             Data.get().applyProxy();
+            Data.get().log("数据目录：" + Resources.home());
             if (Boolean.getBoolean("tcl.time")) {
                 Data.get().log("阶段：主题与语言 " + (System.nanoTime() - tPhase) / 1_000_000 + " ms");
             }

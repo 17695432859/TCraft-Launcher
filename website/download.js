@@ -15,6 +15,8 @@
 
     const modal = document.getElementById('dlModal');
     if (!modal) return;
+    // 已停用的资产留在 Release 供老安装更新，官网与节点下载不显示
+    const RETIRED = /(\.command|\.zip)(\.sha256)?$/i;
     const step1 = document.getElementById('dlStep1');
     const step2 = document.getElementById('dlStep2');
     const step3 = document.getElementById('dlStep3');
@@ -141,7 +143,8 @@
         copyBtn.disabled = false;
         copyBtn.textContent = '复制版本信息';
         assetsBox.innerHTML = '';
-        const assets = (release.assets || []).filter(a => !/\.sha256$/i.test(a.name));
+        const assets = (release.assets || [])
+            .filter(a => !/\.sha256$/i.test(a.name) && !RETIRED.test(a.name));
         const sorted = assets.slice().sort((a, b) => a.name.localeCompare(b.name));
         sorted.forEach(asset => {
             const a = document.createElement('a');
@@ -207,13 +210,16 @@
     async function testNodes() {
         testBtn.disabled = true;
         testBtn.textContent = '测速中…';
-        const probe = (release && (release.assets || []).find(a => /\.sha256$/i.test(a.name)))
+        const visible = (release && release.assets ? release.assets : []).filter(a => !RETIRED.test(a.name));
+        const probe = visible.find(a => /\.sha256$/i.test(a.name))
             || { browser_download_url: RELEASES };
         let sample = probe.browser_download_url;
         if (/releases$/.test(sample)) {
             try {
                 release = release || await loadRelease(NODES[0]);
-                const found = (release.assets || []).find(a => /\.sha256$/i.test(a.name));
+                const found = (release.assets || [])
+                    .filter(a => !RETIRED.test(a.name))
+                    .find(a => /\.sha256$/i.test(a.name));
                 if (found) sample = found.browser_download_url;
             } catch (e) {
                 // 测速失败按超时处理
