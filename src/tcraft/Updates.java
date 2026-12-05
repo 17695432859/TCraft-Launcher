@@ -106,8 +106,8 @@ public final class Updates {
             }
         } catch (Exception ignored) {
         }
+        // Only trust the marker written by the updater; the log keeps one stale version line
         UpgradeState.Notice notice = UpgradeState.readAndClear();
-        if (notice == null) notice = UpgradeState.detectFromLog();
         if (notice != null) {
             showUpgradeNotice(win, notice);
             // 先展示升级结果 更新检查留给下载页 避免弹窗叠加
@@ -405,14 +405,17 @@ public final class Updates {
                 : Lang.t("本次更新内容如下。"), 12.5, Theme.gray2);
         sub.setWrapText(true);
         Label logTitle = Ui.semi(Lang.t("本次更新日志"), 12.5, Theme.text);
-        VBox logContent = new VBox(Md.render(notice.changelog));
+        boolean hasLog = notice.changelog != null && !notice.changelog.isBlank();
+        VBox logContent = new VBox(6);
+        if (hasLog) {
+            logContent.getChildren().addAll(Md.render(notice.changelog));
+        } else {
+            logContent.getChildren().add(Ui.label(Lang.t("这个版本没有附带更新说明。"), 12, Theme.gray2));
+        }
         logContent.setMaxWidth(470);
         logContent.setPadding(new Insets(7, 9, 7, 9));
         logContent.setBackground(Ui.fill(Theme.fieldBg, 6));
         logContent.setBorder(Ui.border(Theme.gray6, 6, 1));
-        if (notice.changelog.trim().isEmpty()) {
-            logContent.getChildren().add(Ui.label(Lang.t("这个版本没有附带更新说明。"), 12, Theme.gray2));
-        }
         ScrollPane logScroll = Ui.scroll(logContent, 2.1);
         logScroll.setPrefViewportHeight(230);
         logScroll.setMinHeight(140);

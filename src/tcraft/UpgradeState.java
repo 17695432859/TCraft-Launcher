@@ -8,7 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
-// 自更新成功标记 更新进程写 applied 新本体首次启动读取并清理
+// Upgrade marker: from/to written before the jar swap, read and deleted on first start
 public final class UpgradeState {
 
     public static final class Notice {
@@ -32,11 +32,12 @@ public final class UpgradeState {
         return Resources.home().resolve("update").resolve("last-upgrade.properties");
     }
 
+    // Written after the download is verified, before the running jar is replaced
     public static void pending(String from, String to, int versions, String changelog) {
         write(from, to, versions, changelog, "true");
     }
 
-    // 更新进程在复制改名完成后调用
+    // Called once the new jar is in place
     public static void applied() {
         Properties p = read();
         if (p == null) return;
@@ -44,57 +45,37 @@ public final class UpgradeState {
         write(p);
     }
 
-    // 读取后立即删除 失败安装留下的 pending 标记直接丢弃
+    // Read once then deleted; a failed delete leaves the file marked consumed so the notice never repeats
     public static Notice readAndClear() {
         Properties p = read();
-        try {
-            Files.deleteIfExists(file());
-        } catch (IOException ignored) {
-        }
         if (p == null) return null;
-        if ("true".equalsIgnoreCase(p.getProperty("pending", "false"))) return null;
-        String from = p.getProperty("from", "").trim();
-        String to = p.getProperty("to", "").trim();
-        if (from.isEmpty() || to.isEmpty()) return null;
-        int versions;
-        try {
-            versions = Math.max(1, Integer.parseInt(p.getProperty("versions", "1").trim()));
-        } catch (Exception e) {
-            versions = 1;
+        Notice notice = null;
+        boolean installed = !"true".equalsIgnoreCase(p.getProperty("pending", "false"));
+        boolean consumed = "true".equalsIgnoreCase(p.getProperty("consumed", "false"));
+        if (installed && !consumed) {
+            String from = p.getProperty("from", "").trim();
+            String to = p.getProperty("to", "").trim();
+            if (!from.isEmpty() && !to.isEmpty()) {
+                int versions;
+                try {
+                    versions = Math.max(1, Integer.parseInt(p.getProperty("versions", "1").trim()));
+                } catch (Exception e) {
+                    versions = 1;
+                }
+                notice = new Notice(from, to, versions, p.getProperty("changelog", ""));
+            }
         }
-        return new Notice(from, to, versions, p.getProperty("changelog", ""));
+        consume();
+        return notice;
     }
 
-    // 旧版本没有写升级标记时 从上次启动日志还原 from/to 至少保证弹窗出现
-    public static Notice detectFromLog() {
+    private static void consume() {
         try {
-            Path log = Resources.logDir().resolve("launcher.log");
-            if (!Files.isRegularFile(log)) return null;
-            String text = Files.readString(log, StandardCharsets.UTF_8);
-            java.util.regex.Matcher m = java.util.regex.Pattern
-                    .compile("软件：TCraft Launcher ([0-9]+(?:\\.[0-9]+)*)")
-                    .matcher(text);
-            String previous = null;
-            String last = null;
-            while (m.find()) {
-                previous = last;
-                last = m.group(1);
-            }
-            if (last == null) return null;
-            String from = Build.VERSION.equals(last) ? previous : last;
-            if (from == null || from.equals(Build.VERSION)) return null;
-            int versions = 1;
-            try {
-                String[] a = from.split("\\.");
-                String[] b = Build.VERSION.split("\\.");
-                int oldTail = Integer.parseInt(a[a.length - 1]);
-                int newTail = Integer.parseInt(b[b.length - 1]);
-                versions = Math.max(1, newTail - oldTail + 1);
-            } catch (Exception ignored) {
-            }
-            return new Notice(from, Build.VERSION, versions, "");
-        } catch (Exception e) {
-            return null;
+            Files.deleteIfExists(file());
+        } catch (IOException e) {
+            Properties p = new Properties();
+            p.setProperty("consumed", "true");
+            write(p);
         }
     }
 
