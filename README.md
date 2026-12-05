@@ -72,7 +72,7 @@
 
 需要 Java 17+；首次启动按平台下载 JavaFX 与 WebP 解码库到 `.tcl`。配置、日志和数据都在启动器同目录的 `.tcl` 内，不写注册表、不装服务。旧版本留在 `~/.tcraft-launcher-javafx` 的数据会在首次启动时自动搬进 `.tcl`；只有程序目录确实不可写（如装在 `/Applications`、`Program Files`）时才退回用户目录下的 `.tcl`。
 
-macOS 首次双击 jar 若被 Gatekeeper 拦截，右键选择打开；也可在终端执行 `java -jar TCraftLauncher-<版本>.jar`。旧的 `-mac.command` 资产只为已有安装的自动更新保留，新用户直接用 jar。不要用 `sudo` 运行，否则配置会落到 root 家目录并留下无权限修改的文件。
+macOS 首次双击 jar 若被 Gatekeeper 拦截，右键选择打开；也可在终端执行 `java -jar TCraftLauncher-<版本>.jar`。不要用 `sudo` 运行，否则配置会落到 root 家目录并留下无权限修改的文件。
 
 启动器只支持 64 位：JavaFX 17 的官方原生包覆盖 Windows x64、Linux x64、macOS x64/arm64；32 位 Windows/Linux 和 Windows ARM64 没有官方原生包，会直接提示不支持。Linux arm64 有 OpenJFX 构建，但官方未列入正式支持平台；Linux 还需要系统提供 GTK 运行库。
 

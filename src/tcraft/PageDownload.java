@@ -99,6 +99,7 @@ public class PageDownload implements Page {
     @Override
     public Node right() {
         ScrollPane scroll = Ui.scroll(new StackPane());
+        contentScroll = scroll;
         scroll.setPadding(new Insets(0));
         VBox page = new VBox();
         page.setPadding(new Insets(22, 25, 24, 25));
@@ -113,14 +114,27 @@ public class PageDownload implements Page {
                 javafx.application.Platform.runLater(() -> ZhEngineInstaller.checkSilently(win));
             }
         }
-        if (startLayer == null) return scroll;
+        ensureStartLayer();
         StackPane root = new StackPane(scroll, startLayer);
         root.setMaxWidth(Double.MAX_VALUE);
         root.setMaxHeight(Double.MAX_VALUE);
         startLayer.setPickOnBounds(false);
         StackPane.setAlignment(startLayer, Pos.BOTTOM_CENTER);
         StackPane.setMargin(startLayer, new Insets(0, 0, 20, 0));
+        showStartButton(inSelectPage && "原版游戏".equals(data.downloadCategory));
         return root;
+    }
+
+    // The bar has to exist before the select page is opened, otherwise the first
+    // version click creates a node that is not in the scene and nothing shows.
+    private void ensureStartLayer() {
+        if (startLayer != null) return;
+        startButton = Ui.extraTextButton("download", "开始下载", this::startInstallFromSelect);
+        startButton.setVisible(false);
+        startLayer = new StackPane(startButton);
+        startLayer.setAlignment(Pos.BOTTOM_CENTER);
+        startLayer.setPadding(new Insets(0, 0, 20, 0));
+        startLayer.setVisible(false);
     }
 
     private void buildContent(VBox page) {
@@ -150,6 +164,7 @@ public class PageDownload implements Page {
     private final Map<String, Integer> versionPages = new java.util.HashMap<>();
     private StackPane startLayer;
     private StackPane startButton;
+    private ScrollPane contentScroll;
     private boolean installing;
     private final java.util.Set<String> installerTasks = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -251,6 +266,18 @@ public class PageDownload implements Page {
         StackPane.setAlignment(selectBox, Pos.TOP_LEFT);
         pagesOverlap.setMaxWidth(Double.MAX_VALUE);
         page.getChildren().add(pagesOverlap);
+        // A rebuild must not drop the user back to the list with the selection
+        // still remembered, so the select page is restored here.
+        if (inSelectPage && selectVersion != null) {
+            ensureSelectPage();
+            vanillaBox.setVisible(false);
+            vanillaBox.setManaged(false);
+            selectBox.setVisible(true);
+            selectBox.setManaged(true);
+            selectBox.setOpacity(1);
+            selectBox.setTranslateX(0);
+            updateStartButton();
+        }
     }
 
     private void renderVanillaGroup(VBox rows, String group, List<Data.McVersion> list) {
@@ -325,12 +352,7 @@ public class PageDownload implements Page {
         loaderCardList.add(makeLoaderCard(Loaders.OPTIFABRIC, "OptiFabric", "OptiFabric.png", Loaders.OPTIFABRIC, false));
         loaderCardList.add(makeLoaderCard(Loaders.LITELOADER, "LiteLoader", "Egg.png", Loaders.LITELOADER, false));
 
-        startButton = Ui.extraTextButton("download", "开始下载", this::startInstallFromSelect);
-        startButton.setVisible(false);
-        startLayer = new StackPane(startButton);
-        startLayer.setAlignment(Pos.BOTTOM_CENTER);
-        startLayer.setPadding(new Insets(0, 0, 20, 0));
-        startLayer.setVisible(false);
+        ensureStartLayer();
 
         selectNameField.setOnAction(e -> {
             if (inSelectPage && startButton != null && !startButton.isDisabled()) startInstallFromSelect();
@@ -769,7 +791,9 @@ public class PageDownload implements Page {
         vanillaBox.setTranslateX(0);
         selectBox.setOpacity(0);
         selectBox.setTranslateX(40);
-        // KeyFrame 是绝对时间 补保持帧
+        if (contentScroll != null) contentScroll.setVvalue(0);
+        // Same beats as the desktop reference: old page fades out in 70ms and
+        // slides away in 90ms, new page fades in from 100ms and settles in 160ms.
         Timeline t = new Timeline(
                 new KeyFrame(Duration.millis(10),
                         new KeyValue(vanillaBox.opacityProperty(), 1),
@@ -805,6 +829,7 @@ public class PageDownload implements Page {
         vanillaBox.setTranslateX(-50);
         selectBox.setOpacity(1);
         selectBox.setTranslateX(0);
+        if (contentScroll != null) contentScroll.setVvalue(0);
         Timeline t = new Timeline(
                 new KeyFrame(Duration.millis(10),
                         new KeyValue(selectBox.opacityProperty(), 1),
@@ -925,15 +950,31 @@ public class PageDownload implements Page {
         if (startLayer == null || startButton == null) return;
         startLayer.setVisible(show);
         startButton.setVisible(show);
+        startButton.setMouseTransparent(!show);
         if (!show) {
-            startButton.setScaleX(0.6);
-            startButton.setScaleY(0.6);
+            Timeline out = new Timeline(new KeyFrame(Duration.millis(60),
+                    new KeyValue(startButton.opacityProperty(), 0, Interpolator.LINEAR),
+                    new KeyValue(startButton.scaleXProperty(), 0.9, Interpolator.LINEAR),
+                    new KeyValue(startButton.scaleYProperty(), 0.9, Interpolator.LINEAR)));
+            out.setOnFinished(e -> {
+                if (!startLayer.isVisible()) startButton.setVisible(false);
+            });
+            out.play();
             return;
         }
-        startButton.setScaleX(0.6);
-        startButton.setScaleY(0.6);
+        startButton.setOpacity(0);
+        startButton.setScaleX(0.55);
+        startButton.setScaleY(0.55);
+        startButton.setTranslateY(26);
         Timeline t = new Timeline(
-                new KeyFrame(Duration.millis(180), new KeyValue(startButton.scaleXProperty(), 1, Ui.EASE_OUT_BACK),
+                new KeyFrame(Duration.millis(50),
+                        new KeyValue(startButton.opacityProperty(), 0, Interpolator.LINEAR)),
+                new KeyFrame(Duration.millis(130),
+                        new KeyValue(startButton.opacityProperty(), 1, Interpolator.LINEAR)),
+                new KeyFrame(Duration.millis(210),
+                        new KeyValue(startButton.translateYProperty(), 0, Ui.fluentOut(5))),
+                new KeyFrame(Duration.millis(330),
+                        new KeyValue(startButton.scaleXProperty(), 1, Ui.EASE_OUT_BACK),
                         new KeyValue(startButton.scaleYProperty(), 1, Ui.EASE_OUT_BACK)));
         t.play();
     }

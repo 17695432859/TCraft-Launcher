@@ -20,12 +20,11 @@ public final class SelfUpdate {
 
     private static final String WIN_STUB = "res/launcher/win.exe";
     private static final String SH_HEADER = "res/launcher/linux.sh";
-    private static final String MAC_HEADER = "res/launcher/mac.command";
 
     // 只还原文件名版本号
     private static final Pattern VERSIONED = Pattern.compile(
             "^(TCraftLauncher-)(\\d+(?:\\.\\d+)*)(-win\\.exe|\\.exe|\\.bat|\\.cmd|\\.jar|\\.sh"
-                    + "|-linux\\.sh|-mac\\.command|\\.command)$",
+                    + "|-linux\\.sh)$",
             Pattern.CASE_INSENSITIVE);
 
     // actual file that received new build; Boot relaunches it if spawn fails
@@ -128,7 +127,6 @@ public final class SelfUpdate {
         return switch (suffix) {
             case "exe" -> Optional.of(WIN_STUB);
             case "sh" -> Optional.of(SH_HEADER);
-            case "command" -> Optional.of(MAC_HEADER);
             default -> Optional.empty();
         };
     }
@@ -206,8 +204,8 @@ public final class SelfUpdate {
                     buf.clear();
                 }
             }
-            // Linux/macOS 更新后保持可执行 否则下次双击打不开
-            if (("sh".equals(suffix.orElse("")) || "command".equals(suffix.orElse("")))
+            // keep the shell script executable after an update on unix hosts
+            if ("sh".equals(suffix.orElse(""))
                     && !System.getProperty("os.name", "")
                     .toLowerCase(java.util.Locale.ROOT).contains("windows")) {
                 outFile.toFile().setExecutable(true);
@@ -285,8 +283,8 @@ public final class SelfUpdate {
             cmd.add("cmd.exe");
             cmd.add("/c");
             cmd.add(self.toAbsolutePath().toString());
-        } else if (name.endsWith(".sh") || name.endsWith(".command")) {
-            // Linux / macOS：用系统 sh 跑脚本头，不依赖可执行位和终端
+        } else if (name.endsWith(".sh")) {
+            // run the script header through sh so it works without the executable bit
             cmd.add("/bin/sh");
             cmd.add(self.toAbsolutePath().toString());
         } else {
