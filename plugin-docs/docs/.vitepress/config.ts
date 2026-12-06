@@ -94,6 +94,7 @@ export default defineConfig({
 
     nav: [
       { text: '首页', link: '/' },
+      { text: '安卓版', link: '/android' },
       { text: '快速开始', link: '/guide' },
       { text: 'API', link: '/api' },
       { text: '能力手册', link: '/capabilities' },
@@ -115,6 +116,12 @@ export default defineConfig({
         items: [
           { text: '插件系统概览', link: '/overview' },
           { text: '五分钟写出第一个插件', link: '/guide' }
+        ]
+      },
+      {
+        text: '安卓版',
+        items: [
+          { text: '概览、构建与许可', link: '/android' }
         ]
       },
       {

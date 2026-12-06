@@ -149,6 +149,14 @@ section[id],
 .platforms { padding: 56px 0 48px; text-align: center; }
 .platforms h2 { margin: 0 0 24px; font-size: 26px; font-weight: 600; }
 
+.platforms-photo {
+    display: block;
+    width: calc(100% - 40px);
+    max-width: 760px;
+    margin: 0 auto 36px;
+    border: 1px solid #e6e6e6;
+}
+
 .platform-row {
     display: flex;
     justify-content: center;
@@ -204,6 +212,25 @@ section[id],
 }
 
 .btn-download:hover { background: #4f8f38; }
+
+.btn-download-alt { background: #2f6a4a; }
+
+.btn-download-alt:hover { background: #3a7d58; }
+
+.link-more {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #2f6fa8;
+    font-family: inherit;
+    font-size: 13px;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.intro-more { margin: -12px 0 24px; text-align: center; }
+
+.download-more { margin-top: 14px !important; }
 
 .btn-docs {
     border: 1px solid #427a2e;
@@ -471,6 +498,16 @@ body.locked { overflow: hidden; }
 .dl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl-size { color: #777; font-size: 12px; text-align: right; }
 .dl-empty { color: #777; font-size: 13px; }
+
+.dl-detect {
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border-left: 3px solid #427a2e;
+    background: #f5f7f4;
+    color: #444;
+    font-size: 12px;
+    line-height: 1.6;
+}
 
 @media (max-width: 560px) {
     .dl-nodes { grid-template-columns: 1fr; }

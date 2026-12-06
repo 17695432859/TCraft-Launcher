@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>TCraft Launcher - Minecraft Java 版启动器</title>
-    <meta name="description" content="免费开源的 Minecraft Java 版启动器，支持 Windows、macOS 和 Linux。">
+    <meta name="description" content="免费开源的 Minecraft Java 版启动器，支持 Windows、macOS、Linux 和 Android。">
     <link rel="icon" href="assets/icon.png">
     <link rel="stylesheet" href="style.css">
 </head>
@@ -33,15 +33,16 @@
             <h1>TCraft Launcher</h1>
             <p class="lead">免费开源，绿色单文件；实例、Mod、整合包和插件都在一个界面里。</p>
             <div class="intro-actions">
-                <button class="btn-download" type="button">下载启动器</button>
+                <button class="btn-download" id="mainDownload" data-channel="auto" type="button">下载启动器</button>
                 <a class="btn-docs" href="https://damianjiang.github.io/TCraft-Launcher/wiki/">插件开发文档站</a>
             </div>
+            <p class="intro-more"><button class="link-more" data-channel="all" type="button">查看其他下载选项</button></p>
             <img src="assets/screenshots/01-home.jpg" alt="TCraft Launcher 主页" width="1100" height="604">
-            <p class="caption">Windows / macOS / Linux · 需要 Java 17 或更高版本</p>
+            <p class="caption">Windows / macOS / Linux / Android 桌面版需要 Java 17 或更高版本，安卓版需要 Android 8.0 及以上</p>
         </div>
 
         <div class="points">
-            <p>免费开源 · Windows / macOS / Linux · 绿色单文件</p>
+            <p>免费开源 Windows / macOS / Linux / Android 绿色单文件</p>
         </div>
 
         <section class="feature" id="features">
@@ -76,18 +77,20 @@
         </section>
 
         <section class="platforms" id="platforms">
+            <img class="platforms-photo" src="assets/platforms.webp" alt="" width="1568" height="1176">
             <h2>支持平台</h2>
             <div class="platform-row">
                 <div class="platform-item"><img src="assets/Windows.png" alt="Windows"><span>Windows</span></div>
                 <div class="platform-item"><img src="assets/macos.png" alt="macOS"><span>macOS</span></div>
                 <div class="platform-item"><img src="assets/linux.png" alt="Linux"><span>Linux</span></div>
+                <div class="platform-item"><img src="assets/android.svg" alt="Android"><span>Android</span></div>
             </div>
-            <p>需要 Java 17 或更高版本。</p>
+            <p>桌面版需要 Java 17 或更高版本；安卓版需要 Android 8.0 及以上 arm64 设备。</p>
         </section>
 
         <section class="opensource">
             <h2>开放源代码</h2>
-            <p>JavaFX 编写，MIT 开源；源码与发布包见 <a href="https://github.com/Damianjiang/TCraft-Launcher" target="_blank" rel="noopener">GitHub</a>。</p>
+            <p>桌面版使用 JavaFX 编写，MIT 开源；安卓版使用 Kotlin 与 Jetpack Compose 编写，按 GPLv3 开源。源码与发布包见 <a href="https://github.com/Damianjiang/TCraft-Launcher" target="_blank" rel="noopener">GitHub</a>。</p>
             <p class="badges">
                 <img src="https://img.shields.io/github/v/release/Damianjiang/TCraft-Launcher?style=flat-square" alt="最新版本">
                 <img src="https://img.shields.io/github/downloads/Damianjiang/TCraft-Launcher/total?style=flat-square" alt="Downloads">
@@ -98,18 +101,20 @@
         <section class="download" id="download">
             <h2>下载</h2>
             <div class="download-actions">
-                <button class="btn-download" type="button">下载 TCraft Launcher</button>
+                <button class="btn-download" type="button" data-channel="pc">下载电脑版</button>
+                <button class="btn-download btn-download-alt" type="button" data-channel="android">下载安卓版</button>
             </div>
-            <p>绿色单文件，无需安装。Windows / macOS / Linux。</p>
+            <p>电脑版绿色单文件，无需安装，支持 Windows / macOS / Linux；安卓版为测试版，支持 Android 8.0 及以上 arm64 设备。</p>
+            <p class="download-more"><button class="link-more" data-channel="all" type="button">查看其他下载选项</button></p>
         </section>
 
     </main>
 
     <footer>
-        <p>© 2026 Damian2012 · MIT · <a href="mailto:orange38665@qq.com">orange38665@qq.com</a></p>
+        <p>© 2026 Damian2012 MIT <a href="mailto:orange38665@qq.com">orange38665@qq.com</a></p>
         <p><a href="https://qm.qq.com/q/UONlv4VgwE" target="_blank" rel="noopener">点击链接加入群聊【TCraft Launcher启动器交流群】</a></p>
         <p><a href="https://github.com/Damianjiang/TCraft-Launcher/issues" target="_blank" rel="noopener">反馈问题</a></p>
-        <p><a href="https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html" target="_blank" rel="noopener">用户协议</a> · <a href="https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html" target="_blank" rel="noopener">隐私政策</a></p>
+        <p><a href="https://damianjiang.github.io/TCraft-Launcher/wiki/legal/terms.html" target="_blank" rel="noopener">用户协议</a> <a href="https://damianjiang.github.io/TCraft-Launcher/wiki/legal/privacy.html" target="_blank" rel="noopener">隐私政策</a></p>
         <p class="notice">开发中。与 Mojang Studios、Microsoft 及其中国大陆代理无关联，非官方 Minecraft 启动器。</p>
     </footer>
 
@@ -120,20 +125,25 @@
 
             <div class="dl-step" id="dlStep1">
                 <h3>下载 TCraft Launcher</h3>
-                <p class="dl-hint">选择下载方式。</p>
-                <button class="dl-choice" id="dlMirror" type="button">
-                    <strong>国内镜像加速</strong>
-                    <small>读取最新版，可选节点测速</small>
+                <p class="dl-hint">选择电脑版或安卓版，也可以直接前往 GitHub Releases。</p>
+                <p class="dl-detect" id="dlDetect">正在检测当前设备…</p>
+                <button class="dl-choice" id="dlPc" type="button">
+                    <strong>电脑版</strong>
+                    <small>Windows / macOS / Linux 读取最新正式版</small>
+                </button>
+                <button class="dl-choice" id="dlAndroid" type="button">
+                    <strong>安卓版</strong>
+                    <small>Android 8.0 及以上 arm64 最新测试版</small>
                 </button>
                 <button class="dl-choice" id="dlGithub" type="button">
                     <strong>前往 GitHub Releases</strong>
-                    <small>打开 GitHub Releases</small>
+                    <small>查看全部版本与历史产物</small>
                 </button>
             </div>
 
             <div class="dl-step" id="dlStep2" hidden>
-                <h3>选择加速节点</h3>
-                <p class="dl-hint">点节点读取版本；测速会比较延迟。</p>
+                <h3 id="dlStep2Title">选择加速节点</h3>
+                <p class="dl-hint" id="dlStep2Hint">点节点读取版本；测速会比较延迟。</p>
                 <div class="dl-nodes" id="dlNodes"></div>
                 <div class="dl-row">
                     <button class="dl-link" id="dlBack" type="button">返回</button>
@@ -146,6 +156,7 @@
                 <p class="dl-meta" id="dlMeta"></p>
                 <div class="dl-log" id="dlLog"></div>
                 <div class="dl-row">
+                    <button class="dl-link" id="dlSwitch" type="button">切换版本</button>
                     <button class="dl-link" id="dlCopy" type="button">复制版本信息</button>
                 </div>
                 <div class="dl-assets" id="dlAssets"></div>
@@ -159,7 +170,7 @@
     </div>
 
     <script src="markdown.js"></script>
-    <script src="download.js?v=20261123"></script>
+    <script src="download.js?v=20261206"></script>
     <script>
         const lightbox = document.getElementById('lightbox');
         const preview = lightbox.querySelector('img');
