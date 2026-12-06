@@ -197,7 +197,7 @@
         releaseChannel = channel;
         const android = channel === 'android';
         title.textContent = (android ? '安卓版最新版本 ' : '电脑版最新版本 ') + release.tag_name;
-        meta.textContent = (release.published_at || '').slice(0, 10) + ' 发布 · ' + (android ? '测试版' : '正式版');
+        meta.textContent = (release.published_at || '').slice(0, 10) + ' 发布 ' + (android ? '测试版' : '正式版');
         log.innerHTML = renderMarkdown(release.body || '该版本未填写更新日志。');
         copyBtn.disabled = false;
         copyBtn.textContent = '复制版本信息';
@@ -280,7 +280,7 @@
         channel = ch;
         selectedNode = null;
         release = null;
-        step2Title.textContent = '选择加速节点 · ' + channelName(ch);
+        step2Title.textContent = '选择加速节点 ' + channelName(ch);
         step2Hint.textContent = ch === 'android'
             ? '点节点读取安卓版最新测试版；测速会比较延迟。'
             : '点节点读取电脑版最新正式版；测速会比较延迟。';
