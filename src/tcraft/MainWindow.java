@@ -2229,6 +2229,8 @@ public final class MainWindow {
             }
         }
         cancelRightRefresh();
+        // 切页是掉帧最集中的地方，顺手开一小段帧率观察
+        Jank.watch(2500);
         Page page;
         try {
             page = createPage(key);
@@ -2614,7 +2616,7 @@ public final class MainWindow {
     }
 
     private boolean animationsOn() {
-        return !Performance.lowEnd() && data.getInt("UiAnimSpeed", 100) > 0;
+        return !Performance.struggling() && data.getInt("UiAnimSpeed", 100) > 0;
     }
 
     private void applyNav(String key) {
