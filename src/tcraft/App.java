@@ -81,6 +81,18 @@ public class App extends Application {
                 Plugins.get().fire("app.start", java.util.Map.of("version", Build.VERSION));
             });
             pluginLoad.play();
+            // 老数据可能把 NeoForge/Forge 记成原版 首屏稳定后按版本 JSON 校正一次
+            PauseTransition loaderFix = new PauseTransition(Duration.millis(1800));
+            loaderFix.setOnFinished(e -> {
+                try {
+                    if (InstanceMeta.reconcileLoaders(Data.get())) {
+                        Data.get().save();
+                        window.refreshRightWithLoading();
+                    }
+                } catch (Throwable ignored) {
+                }
+            });
+            loaderFix.play();
             // 通知旧进程收掉启动窗
             try {
                 Files.writeString(Resources.logDir().resolve(".window-ready"), "1");

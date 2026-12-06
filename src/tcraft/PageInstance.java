@@ -149,6 +149,7 @@ public class PageInstance implements Page {
             back.getChildren().add(buildList());
             scroll.setContent(back);
         };
+        if (InstanceMeta.reconcileLoaders(data)) data.save();
         refreshRunner.run();
         return page;
     }
@@ -1060,30 +1061,37 @@ public class PageInstance implements Page {
         if (!java.nio.file.Files.isDirectory(versions)) return "";
         String folderKey = gameDir.toAbsolutePath().normalize().toString();
         try (var stream = java.nio.file.Files.list(versions)) {
-            stream.limit(10000).filter(java.nio.file.Files::isDirectory).forEach(dir -> {
+            for (java.nio.file.Path dir : (Iterable<java.nio.file.Path>)
+                    stream.limit(10000).filter(java.nio.file.Files::isDirectory).sorted()::iterator) {
                 String name = dir.getFileName().toString();
-                if (!java.nio.file.Files.isRegularFile(dir.resolve(name + ".json"))) return;
-                boolean exists = false;
+                if (!java.nio.file.Files.isRegularFile(dir.resolve(name + ".json"))) continue;
+                String loader = InstanceMeta.detectLoader(dir);
+                String loaderVersion = InstanceMeta.loaderVersion(dir);
+                String mcVersion = InstanceMeta.mcVersion(dir);
+                Data.Instance exists = null;
                 for (Data.Instance i : data.instances) {
                     String folder = i.folder == null || i.folder.isEmpty() ? "" : java.nio.file.Paths.get(i.folder)
                             .toAbsolutePath().normalize().toString();
-                    if (Data.samePath(folder, folderKey) && (i.name.equals(name) || name.equals(i.version))) exists = true;
+                    if (Data.samePath(folder, folderKey) && (i.name.equals(name) || name.equals(i.version))) exists = i;
                 }
-                if (exists) return;
-                String lower = name.toLowerCase(java.util.Locale.ROOT);
-                String loader = InstanceMeta.detectLoader(dir);
+                if (exists != null) {
+                    InstanceMeta.applyLoaderInfo(exists, loader, loaderVersion, mcVersion);
+                    continue;
+                }
                 if (loader.isEmpty()) {
-                    loader = lower.contains("fabric") ? "Fabric"
-                            : lower.contains("neoforge") ? "NeoForge"
+                    String lower = name.toLowerCase(java.util.Locale.ROOT);
+                    loader = lower.contains("neoforge") ? "NeoForge"
+                            : lower.contains("fabric") ? "Fabric"
                             : lower.contains("forge") ? "Forge"
                             : lower.contains("optifine") ? "OptiFine" : "原版";
                 }
-                Data.Instance imported = new Data.Instance(name, name, loader, "",
-                        "已导入的版本", "Grass.png", System.currentTimeMillis(), false, folderKey);
+                Data.Instance imported = new Data.Instance(name, name, loader, loaderVersion,
+                        InstanceMeta.loaderSummary(loader, loaderVersion, mcVersion), "Grass.png",
+                        System.currentTimeMillis(), false, folderKey);
                 imported.icon = InstanceMeta.icon(imported);
                 imported.addedAt = System.currentTimeMillis();
                 data.instances.add(imported);
-            });
+            }
         } catch (Exception e) {
             return e.getMessage() == null ? e.toString() : e.getMessage();
         }
