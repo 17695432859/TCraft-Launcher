@@ -347,7 +347,8 @@ final class SmoothScroll {
 
     private void suspendEffects() {
         // Software rendering already drops shadows, walking the tree only costs frames
-        if (Performance.lowEnd()) return;
+        // 实测掉帧时也别再逐帧扫树、挂摘特效，那本身就在拖帧
+        if (Performance.struggling()) return;
         if (effectsSuspended) {
             restartRestore();
             return;
@@ -361,7 +362,7 @@ final class SmoothScroll {
     }
 
     private void scheduleWarmScan() {
-        if (Performance.lowEnd()) return;
+        if (Performance.struggling()) return;
         if (effectsSuspended || effectCache != null) return;
         if (pane.getScene() == null || !pane.isVisible()) return;
         if (warmDelay == null) {

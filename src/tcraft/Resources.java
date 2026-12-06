@@ -429,27 +429,19 @@ public final class Resources {
         }
     }
 
-    // launcher JVM: small heap, Serial GC, reduced JIT; game args unaffected
+    // launcher JVM: 先保证渲染不掉帧，再谈占用；游戏参数不受影响
     private static final String[] LAUNCHER_JVM_OPTIONS = {
-            "-Xms16m",
-            "-Xmx96m",
-            "-XX:MaxMetaspaceSize=40m",
-            "-XX:ReservedCodeCacheSize=10m",
-            "-XX:MaxDirectMemorySize=16m",
-            "-XX:+UseSerialGC",
-            "-XX:TieredStopAtLevel=1",
+            "-Xms48m",
+            "-XX:MaxMetaspaceSize=96m",
+            // C2 编译需要代码缓存，10m 会填满后停编译，界面越用越慢
+            "-XX:ReservedCodeCacheSize=64m",
+            // JavaFX 贴图和视频走直接内存，16m 太紧会频繁回收缓冲
+            "-XX:MaxDirectMemorySize=64m",
             "-XX:CICompilerCount=2",
             "-XX:ActiveProcessorCount=2",
-            "-XX:MaxHeapFreeRatio=10",
-            "-XX:MinHeapFreeRatio=5",
             "-XX:-UsePerfData",
             "-Djava.net.preferIPv4Addresses=true",
             "-Dtcl.jvmTuned=true"
-    };
-
-    private static final String[] LOW_MEMORY_JVM_OPTIONS = {
-            "-XX:MaxHeapFreeRatio=15",
-            "-XX:MinHeapFreeRatio=5"
     };
 
     private static final String[] SOFTWARE_RENDER_JVM_OPTIONS = {
@@ -465,12 +457,46 @@ public final class Resources {
     private static void addLauncherJvmOptions(List<String> cmd) {
         cmd.addAll(java.util.Arrays.asList(LAUNCHER_JVM_OPTIONS));
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
-        // Non-Windows JavaFX callbacks need more stack than the Windows shell
-        cmd.add(os.contains("windows") ? "-Xss384k" : "-Xss512k");
-        if (lowMemory()) cmd.addAll(java.util.Arrays.asList(LOW_MEMORY_JVM_OPTIONS));
-        if (Boolean.getBoolean("tcl.disableHardwareAcceleration")) {
+        // Non-Windows JavaFX callbacks need more stack than the Windows shell；
+        // 开了 C2 后单帧更大，栈留够避免深层布局栈溢出
+        cmd.add(os.contains("windows") ? "-Xss512k" : "-Xss640k");
+        boolean softwareRender = Boolean.getBoolean("tcl.disableHardwareAcceleration");
+        // 堆太小是启动后一顿一顿的主要原因：96m 下渲染线程一直在年轻代回收里打转
+        cmd.add("-Xmx" + launcherHeapMb() + "m");
+        if (lowMemory() || softwareRender) {
+            // 低内存 / 软件渲染机器仍用 Serial，占用最低
+            cmd.add("-XX:+UseSerialGC");
+        } else {
+            // G1 把长 FULL GC 拆成短停顿，动画帧更稳
+            cmd.add("-XX:+UseG1GC");
+            cmd.add("-XX:MaxGCPauseMillis=20");
+            // Memory.trim 里的 System.gc 走并发周期，不再整窗冻结
+            cmd.add("-XX:+ExplicitGCInvokesConcurrent");
+        }
+        if (softwareRender) {
             cmd.addAll(java.util.Arrays.asList(SOFTWARE_RENDER_JVM_OPTIONS));
         }
+    }
+
+    // 启动器堆上限：够 JavaFX 放背景图和页面节点，又不至于白占内存
+    private static int launcherHeapMb() {
+        if (lowMemory()) return 160;
+        long ram = totalRamMb();
+        if (ram >= 8L * 1024) return 384;
+        if (ram >= 4L * 1024) return 256;
+        return 192;
+    }
+
+    private static long totalRamMb() {
+        try {
+            Object bean = java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+            if (bean instanceof com.sun.management.OperatingSystemMXBean os) {
+                return os.getTotalMemorySize() / (1024L * 1024L);
+            }
+        } catch (Throwable ignored) {
+            // 拿不到就按中间档
+        }
+        return 0;
     }
 
     static List<String> directLaunchCommand(Path app, String... appArgs) throws IOException {

@@ -66,6 +66,10 @@ public class App extends Application {
             }
             stage.setAlwaysOnTop(false);
             window.playIntroWhenReady();
+            // 卡顿守卫：入场动画结束后开始采帧，只在真掉帧时才降级
+            if (Data.get().getBool("SystemJankGuard", true)) {
+                Jank.install();
+            }
             PauseTransition legalPrompt = new PauseTransition(Duration.millis(500));
             legalPrompt.setOnFinished(e -> Legal.ensureAccepted(window));
             legalPrompt.play();
@@ -151,9 +155,15 @@ public class App extends Application {
         Updates.checkOnStartup(window);
         startStartupInstance();
 
-        PauseTransition memoryTrim = new PauseTransition(Duration.seconds(8));
+        PauseTransition memoryTrim = new PauseTransition(Duration.seconds(25));
         memoryTrim.setOnFinished(e -> Memory.trim());
         memoryTrim.play();
+
+        if (Boolean.getBoolean("tcl.time")) {
+            PauseTransition frameReport = new PauseTransition(Duration.seconds(12));
+            frameReport.setOnFinished(e -> Data.get().log("帧率采样：" + Jank.report()));
+            frameReport.play();
+        }
     }
 
     private void applyInitialTheme() {
