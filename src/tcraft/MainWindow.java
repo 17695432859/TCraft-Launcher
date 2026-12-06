@@ -112,6 +112,8 @@ public final class MainWindow {
     private Timeline modalEnter;
     private Rotate modalRotate;
     private PauseTransition rightCacheCleanup;
+    private final List<Timeline> enterAnims = new ArrayList<>();
+    private PauseTransition enterSettle;
     private Timeline rightRefreshAnim;
     private int rightRefreshToken;
     // 动画打断时补 onHide
@@ -2463,6 +2465,7 @@ public final class MainWindow {
 
     private void enterPage(Page page, boolean animate) {
         if (page == null) return;
+        stopEnterAnims();
         Node left = curLeft;
         Node right = curRight;
         if (left != null) {
@@ -2478,7 +2481,7 @@ public final class MainWindow {
                                 new KeyValue(left.scaleXProperty(), 1, Ui.EASE_OUT_FLUENT),
                                 new KeyValue(left.scaleYProperty(), 1, Ui.EASE_OUT_FLUENT)));
                 tl.setOnFinished(e -> left.setCache(false));
-                tl.play();
+                trackEnter(tl);
             } else {
                 setOpacitySafe(left, 1);
                 left.setTranslateY(0);
@@ -2501,6 +2504,7 @@ public final class MainWindow {
         }
         leftHost.setMouseTransparent(false);
         rightHost.setMouseTransparent(false);
+        settleEnter(left, right);
     }
 
     private void enterRight(Node right) {
@@ -2548,7 +2552,7 @@ public final class MainWindow {
                             new KeyValue(c.opacityProperty(), 1, Ui.fluentOut(2))),
                     new KeyFrame(Duration.millis(delay + 260),
                             new KeyValue(c.translateYProperty(), 0, Ui.EASE_OUT_FLUENT)));
-            tl.play();
+            trackEnter(tl);
         }
     }
 
@@ -2616,7 +2620,45 @@ public final class MainWindow {
     }
 
     private boolean animationsOn() {
-        return !Performance.struggling() && data.getInt("UiAnimSpeed", 100) > 0;
+        return !Performance.lowEnd() && data.getInt("UiAnimSpeed", 100) > 0;
+    }
+
+    private void stopEnterAnims() {
+        for (Timeline t : enterAnims) t.stop();
+        enterAnims.clear();
+    }
+
+    // keep entrance timelines strongly referenced
+    private void trackEnter(Timeline tl) {
+        enterAnims.removeIf(t -> t.getStatus() == javafx.animation.Animation.Status.STOPPED);
+        enterAnims.add(tl);
+        tl.play();
+    }
+
+    // snap layout to final state after entrance
+    private void settleEnter(Node left, Node right) {
+        if (enterSettle != null) enterSettle.stop();
+        enterSettle = new PauseTransition(Duration.millis(430));
+        enterSettle.setOnFinished(e -> {
+            enterSettle = null;
+            if (left != null) {
+                setOpacitySafe(left, 1);
+                left.setTranslateY(0);
+                left.setScaleX(1);
+                left.setScaleY(1);
+                left.setCache(false);
+            }
+            if (right != null) {
+                setOpacitySafe(right, 1);
+                right.setTranslateY(0);
+                for (Node c : childrenOf(right)) {
+                    if (!c.opacityProperty().isBound()) setOpacitySafe(c, 1);
+                    c.setTranslateY(0);
+                    c.setMouseTransparent(false);
+                }
+            }
+        });
+        enterSettle.play();
     }
 
     private void applyNav(String key) {
