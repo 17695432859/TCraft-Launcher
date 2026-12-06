@@ -66,7 +66,7 @@ public class App extends Application {
             }
             stage.setAlwaysOnTop(false);
             window.playIntroWhenReady();
-            // 卡顿守卫：入场动画结束后开始采帧，只在真掉帧时才降级
+            // sample frames after the intro and degrade only on sustained drops
             if (Data.get().getBool("SystemJankGuard", true)) {
                 Jank.install();
             }

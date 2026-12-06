@@ -2229,7 +2229,7 @@ public final class MainWindow {
             }
         }
         cancelRightRefresh();
-        // 切页是掉帧最集中的地方，顺手开一小段帧率观察
+        // page swaps drop frames most often, sample a short window
         Jank.watch(2500);
         Page page;
         try {

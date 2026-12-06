@@ -346,8 +346,8 @@ final class SmoothScroll {
     }
 
     private void suspendEffects() {
-        // Software rendering already drops shadows, walking the tree only costs frames
-        // 实测掉帧时也别再逐帧扫树、挂摘特效，那本身就在拖帧
+        // Software rendering already drops shadows, walking the tree only costs frames.
+        // Measured jank is the same trade: toggling effects per frame drags the frame down.
         if (Performance.struggling()) return;
         if (effectsSuspended) {
             restartRestore();

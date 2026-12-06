@@ -39,10 +39,8 @@ final class Performance {
         return false;
     }
 
-    /**
-     * 实测掉帧或本来就是低端机。只用来关掉过渡动画和滚动期临时阴影，
-     * 静态外观（阴影、模糊、配色）仍按 lowEnd 判断，界面看起来不变。
-     */
+    // Measured jank or a low-end machine. Only transitions and scroll-time
+    // shadows follow this flag; static styling still uses lowEnd().
     static boolean struggling() {
         return lowEnd() || Jank.degraded();
     }
