@@ -104,20 +104,21 @@ public final class Downloader {
                     String key = win.currentKey;
                     if ("download".equals(key) || "instance".equals(key)) win.openPage(key, false);
                 });
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // Catch Error too so the task never stays RUNNING forever
                 if (task.canceled) {
                     task.state = Tasks.State.CANCELED;
                     task.stage = "已取消";
                     task.speed = "";
                     task.remainingFiles = 0;
                     task.threads = 0;
-                    if (freshVersionDir) deleteTree(versionPath);
+                    if (freshVersionDir) Io.deleteTree(versionPath);
                     data.log("已取消安装 " + version.id);
                 } else {
                     task.state = Tasks.State.FAILED;
                     task.error = e.getMessage();
                     task.stage = "安装失败";
-                    if (freshVersionDir) deleteTree(versionPath);
+                    if (freshVersionDir) Io.deleteTree(versionPath);
                     data.log("安装失败：" + Log.describe(e));
                     Errors.error(Lang.tf("安装 %s 失败", version.id), e);
                 }
@@ -240,6 +241,18 @@ public final class Downloader {
             String rel = Json.str(art, "path", "");
             String url = Json.str(art, "url", "");
             String sha1 = Json.str(art, "sha1", "");
+            // Old loader JSONs omit downloads.artifact; rebuild the Maven path from the coordinate
+            if (rel.isEmpty()) {
+                String maven = mavenPath(libName);
+                if (maven != null) rel = maven;
+            }
+            if (url.isEmpty() && !rel.isEmpty()) {
+                String base = Json.str(lib, "url", "");
+                if (!base.isEmpty()) {
+                    if (!base.endsWith("/")) base += "/";
+                    url = base + rel;
+                }
+            }
             Path libPath = libraryPath(game, rel);
             if (libPath != null && !url.isEmpty()) {
                 libFiles.add(new Object[]{url, libPath, sha1});
@@ -272,7 +285,7 @@ public final class Downloader {
                 return t;
             });
             AtomicInteger libDone = new AtomicInteger();
-            java.util.concurrent.atomic.AtomicReference<Exception> libError =
+            java.util.concurrent.atomic.AtomicReference<Throwable> libError =
                     new java.util.concurrent.atomic.AtomicReference<>();
             List<Future<?>> libFutures = new ArrayList<>();
             try {
@@ -295,14 +308,21 @@ public final class Downloader {
                 for (Future<?> fu : libFutures) {
                     try {
                         fu.get();
-                    } catch (Exception ignored) {
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(Lang.t("下载被中断"), ie);
+                    } catch (java.util.concurrent.ExecutionException ee) {
+                        // An Error escaping a worker must fail the install, not be treated as success
+                        libError.compareAndSet(null, ee.getCause());
                     }
                 }
             } finally {
                 libPool.shutdownNow();
             }
             check(task);
-            if (libError.get() != null) throw libError.get();
+            Throwable libFailure = libError.get();
+            if (libFailure instanceof Exception ex) throw ex;
+            if (libFailure != null) throw new IOException(Lang.t("依赖库下载线程异常"), libFailure);
         }
         sub(task, 2, Tasks.State.DONE);
 
@@ -330,6 +350,8 @@ public final class Downloader {
         final AtomicInteger assetDone = new AtomicInteger();
         final java.util.concurrent.ConcurrentLinkedQueue<String[]> retryQueue =
                 new java.util.concurrent.ConcurrentLinkedQueue<>();
+        final java.util.concurrent.atomic.AtomicReference<Throwable> assetFailure =
+                new java.util.concurrent.atomic.AtomicReference<>();
         int threads = downloadThreads(64);
         task.threads = threads;
         task.remainingFiles = totalAssets;
@@ -345,7 +367,7 @@ public final class Downloader {
                 String hash = Json.str(obj, "hash", "");
                 // 非 40 位 hex 跳过
                 if (!HASH_40.matcher(hash).matches()) continue;
-                long expectedSize = (long) parseNum(Json.str(obj, "size", "0"), 0);
+                long expectedSize = (long) Json.parseNum(Json.str(obj, "size", "0"), 0);
                 Path target = game.resolve("assets").resolve("objects").resolve(hash.substring(0, 2)).resolve(hash);
                 futures.add(pool.submit(() -> {
                     if (task.canceled) return;
@@ -370,13 +392,20 @@ public final class Downloader {
             for (Future<?> f : futures) {
                 try {
                     f.get();
-                } catch (Exception ignored) {
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(Lang.t("下载被中断"), ie);
+                } catch (java.util.concurrent.ExecutionException ee) {
+                    // An Error escaping a worker must fail the install, not be treated as success
+                    assetFailure.compareAndSet(null, ee.getCause());
                 }
             }
         } finally {
             pool.shutdownNow();
         }
         check(task);
+        Throwable assetFail = assetFailure.get();
+        if (assetFail != null) throw new IOException(Lang.t("资源文件下载线程异常"), assetFail);
         if (!retryQueue.isEmpty()) {
             task.stage = "补抓失败文件 0 / " + retryQueue.size();
             int retried = 0;
@@ -386,7 +415,7 @@ public final class Downloader {
                 retried++;
                 Path target = game.resolve("assets").resolve("objects")
                         .resolve(h[0].substring(0, 2)).resolve(h[0]);
-                long expectedSize = (long) parseNum(h[1], 0);
+                long expectedSize = (long) Json.parseNum(h[1], 0);
                 String assetUrl = "https://resources.download.minecraft.net/"
                         + h[0].substring(0, 2) + "/" + h[0];
                 try {
@@ -456,7 +485,8 @@ public final class Downloader {
         String gameNorm = game.toString().replace('\\', '/').toLowerCase(java.util.Locale.ROOT);
         for (int i = 0; i < data.instances.size(); i++) {
             Data.Instance ex = data.instances.get(i);
-            if (ex.name.equals(instance.name) && ex.folder.replace('\\', '/')
+            String exFolder = ex.folder == null || ex.folder.isEmpty() ? game.toString() : ex.folder;
+            if (instance.name.equals(ex.name) && exFolder.replace('\\', '/')
                     .toLowerCase(java.util.Locale.ROOT).equals(gameNorm)) { selected = i; break; }
         }
         if (selected < 0) {
@@ -573,10 +603,10 @@ public final class Downloader {
         if (Fetch.PART_LOCKS.putIfAbsent(lockKey, lock) != null) {
             throw new IOException(Lang.t("该文件已在下载中：") + target.getFileName());
         }
-        // 无哈希时删旧 .part 重下
-        if (sha1 == null) Files.deleteIfExists(part);
+        // Without a hash the old .part file must be restarted
         IOException last = null;
         try {
+            if (sha1 == null) Files.deleteIfExists(part);
             long done = 0;
             if (Files.isRegularFile(part)) {
                 done = Files.size(part);
@@ -752,6 +782,34 @@ public final class Downloader {
         return a.contains("64");
     }
 
+    private static String installerJava(Data data, Path game, String mc) {
+        String current = data.javaPath;
+        int required = 0;
+        try {
+            Data.Instance probe = new Data.Instance("", mc, "", "", "", "", 0, false,
+                    game.toString(), Isolation.FOLLOW);
+            required = GameLauncher.requiredJava(probe);
+        } catch (Exception e) {
+            Data.get().log("读取安装器 Java 要求失败：" + Log.describe(e));
+        }
+        if (required <= 0) return current;
+        int currentMajor = Data.javaMajor(current);
+        if (currentMajor == required) return current;
+        String fallback = current;
+        int fallbackMajor = currentMajor;
+        for (Data.JavaRuntime runtime : data.scanJavaRuntimes()) {
+            if (!Data.javaIs64(runtime.path())) continue;
+            if (runtime.major() == required) return runtime.path();
+            if (runtime.major() >= required
+                    && (fallbackMajor < required || runtime.major() < fallbackMajor)) {
+                fallback = runtime.path();
+                fallbackMajor = runtime.major();
+            }
+        }
+        if (fallbackMajor > 0 && fallbackMajor < required) return null;
+        return fallback;
+    }
+
     private static String installForgeLike(Tasks.Task task, String mc, String loader, Path game, Data data,
                                            String wantedVersion) throws Exception {
         String installerUrl;
@@ -809,7 +867,7 @@ public final class Downloader {
                     + installerUrl);
         }
         downloadFile(task, installerUrl, installer, 0.95, 0.97, loader + " 安装器", installerSha1);
-        String javaExe = data.javaPath;
+        String javaExe = installerJava(data, game, mc);
         if (javaExe == null || javaExe.isEmpty() || !Files.isRegularFile(Paths.get(javaExe))) {
             throw new IOException(Lang.t("未找到可用的 Java 运行时，无法运行 ") + Lang.t(loader) + Lang.t(" 安装器"));
         }
@@ -1326,6 +1384,10 @@ public final class Downloader {
                 }
             }
         }
+        if (loaderVersion == null && wantedVersion != null && !wantedVersion.isBlank()) {
+            throw new IOException(Lang.t("找不到指定的 ") + (legacy ? "Legacy" : "") + Lang.t("Fabric 加载器版本：")
+                    + wantedVersion.trim());
+        }
         if (loaderVersion == null) {
             for (Object o : loaders) {
                 Map<String, Object> loaderObj = Json.obj(o, "loader");
@@ -1556,14 +1618,6 @@ public final class Downloader {
         return SHA1_40.matcher(v).matches() ? v.toLowerCase(java.util.Locale.ROOT) : null;
     }
 
-    private static double parseNum(String s, double def) {
-        try {
-            return Double.parseDouble(s.trim());
-        } catch (Exception e) {
-            return def;
-        }
-    }
-
     private static void downloadFile(Tasks.Task task, String url, Path target,
                                      double progressFrom, double progressTo, String label) throws IOException {
         downloadFile(task, url, target, progressFrom, progressTo, label, null);
@@ -1587,11 +1641,6 @@ public final class Downloader {
     }
 
     private static void downloadTo(Tasks.Task task, String primary, String fallback, Path target,
-                                   double progressFrom, double progressTo) throws IOException {
-        downloadTo(task, primary, fallback, target, progressFrom, progressTo, null);
-    }
-
-    private static void downloadTo(Tasks.Task task, String primary, String fallback, Path target,
                                    double progressFrom, double progressTo, String expectedSha1) throws IOException {
         try {
             downloadFile(task, primary, target, progressFrom, progressTo, target.getFileName().toString(), expectedSha1);
@@ -1601,20 +1650,6 @@ public final class Downloader {
             } else {
                 throw e;
             }
-        }
-    }
-
-    // 只清理本次新建的半成品版本目录，已存在的版本不动
-    static void deleteTree(java.nio.file.Path dir) {
-        if (dir == null || !Files.exists(dir)) return;
-        try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(dir)) {
-            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                }
-            });
-        } catch (IOException ignored) {
         }
     }
 
@@ -1677,14 +1712,9 @@ public final class Downloader {
         if (url.contains("meta.fabricmc.net")) {
             addMirror(mirrorUrls, url, "https://meta.fabricmc.net", root + "/fabric-meta");
         }
-        if (source != 1) {
-            // 自动与镜像模式都先走 BMCLAPI，官方源作为兜底（国内直连官方 CDN 明显更慢）
-            out.addAll(mirrorUrls);
-            out.add(url);
-        } else {
-            out.add(url);
-            out.addAll(mirrorUrls);
-        }
+        // source == 1 returned above; every other mode tries mirrors first
+        out.addAll(mirrorUrls);
+        out.add(url);
         out.removeIf(u -> u == null || u.isEmpty());
         return out.stream().distinct().toList();
     }

@@ -44,7 +44,7 @@ plugin-docs/    插件文档源码（VitePress）
 website/        官网源码
 ```
 
-安卓版（位于 `android` 分支）：
+安卓版：
 
 ```
 Android/app/src/main/java/      Kotlin 源码
@@ -163,5 +163,5 @@ Windows 使用 `gradlew.bat`。产物位于 `app/build/outputs/apk/release/app-r
 ## 10. 许可
 
 - 桌面版、文档站与官网按 [MIT License](LICENSE) 发布。
-- 安卓版位于 `android` 分支，整体按 [GNU GPLv3](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/LICENSE) 发布，第三方组件与来源见 [Android/NOTICE.md](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/NOTICE.md)。
+- 安卓版位于 `android` 分支，整体按 [GNU GPLv3](Android/LICENSE) 发布，第三方组件与来源见 [Android/NOTICE.md](Android/NOTICE.md)。
 - 向 `android` 提交即表示同意你的安卓端贡献以 GPLv3 发布；向 `main` 提交即表示同意以 MIT 发布。

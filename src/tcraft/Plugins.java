@@ -277,38 +277,33 @@ public final class Plugins {
         }
 
         @Override
-        public String storageGet(String key, String defaultValue) {
+        public synchronized String storageGet(String key, String defaultValue) {
             if (ctx == null) return defaultValue;
             ensureStore();
             return store.getProperty(key, defaultValue);
         }
 
         @Override
-        public void storageSet(String key, String value) {
+        public synchronized void storageSet(String key, String value) {
             if (ctx == null) return;
             ensureStore();
             store.setProperty(key, value == null ? "" : value);
         }
 
         @Override
-        public void storageSave() {
+        public synchronized void storageSave() {
             if (store == null || ctx == null) return;
             Path temp = null;
             try {
                 Path dir = Plugins.get().dataDir(manifest.id);
                 Files.createDirectories(dir);
                 Path target = dir.resolve("storage.properties");
-                temp = dir.resolve("storage.properties.tmp");
+                temp = Files.createTempFile(dir, "storage-", ".tmp");
                 try (OutputStream out = Files.newOutputStream(temp)) {
                     store.store(out, manifest.name);
                 }
                 // atomic swap so a crash cannot truncate the previous values
-                try {
-                    Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING,
-                            StandardCopyOption.ATOMIC_MOVE);
-                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                    Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-                }
+                Io.moveAtomic(temp, target);
                 temp = null;
             } catch (Exception e) {
                 Plugins.get().log(manifest.id, "保存配置失败：" + Log.describe(e));
@@ -322,7 +317,7 @@ public final class Plugins {
             }
         }
 
-        private void ensureStore() {
+        private synchronized void ensureStore() {
             if (store != null) return;
             store = new Properties();
             try {
@@ -980,8 +975,10 @@ public final class Plugins {
         if (!target.startsWith(dir().normalize())) throw new IOException(Lang.t("插件 id 非法：") + m.id);
         if (Files.exists(target) && !replace) throw new IOException(Lang.t("插件 id 已存在：") + m.id);
         // 先解到临时目录 失败不破坏旧插件
-        Path staging = target.resolveSibling("." + m.id + ".installing");
-        deleteTree(staging);
+        // Unique staging/backup names: two installs of the same id must not share temp dirs
+        String nonce = java.util.UUID.randomUUID().toString().substring(0, 8);
+        Path staging = target.resolveSibling("." + m.id + ".installing-" + nonce);
+        Io.deleteTreeOrThrow(staging);
         Files.createDirectories(staging);
         try {
             if (lower.endsWith(".jar")) {
@@ -1021,8 +1018,8 @@ public final class Plugins {
             // Windows keeps the plugin JAR open through the class loader, so unload before renaming
             LoadedPlugin loaded = find(m.id);
             if (loaded != null && loaded.loader != null) unload(loaded);
-            Path backup = target.resolveSibling("." + m.id + ".backup");
-            deleteTree(backup);
+            Path backup = target.resolveSibling("." + m.id + ".backup-" + nonce);
+            Io.deleteTreeOrThrow(backup);
             boolean hadOld = Files.exists(target);
             if (hadOld) moveDir(target, backup);
             try {
@@ -1030,7 +1027,7 @@ public final class Plugins {
             } catch (IOException | RuntimeException e) {
                 if (hadOld) {
                     try {
-                        deleteTree(target);
+                        Io.deleteTreeOrThrow(target);
                         moveDir(backup, target);
                     } catch (Exception restore) {
                         log(m.id, "恢复旧版本失败：" + Log.describe(restore));
@@ -1039,12 +1036,12 @@ public final class Plugins {
                 throw e;
             }
             try {
-                deleteTree(backup);
+                Io.deleteTreeOrThrow(backup);
             } catch (Exception e) {
                 log(m.id, "清理旧版本失败：" + Log.describe(e));
             }
         } catch (IOException | RuntimeException e) {
-            deleteTree(staging);
+            Io.deleteTreeOrThrow(staging);
             // 安装失败时把旧版重新挂上，避免插件一直处于禁用状态
             try {
                 loadAll();
@@ -1161,27 +1158,4 @@ public final class Plugins {
         return clean.isEmpty() ? "plugin.jar" : clean;
     }
 
-    private static void deleteTree(Path path) throws IOException {
-        if (path == null || !Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
-        if (Files.isSymbolicLink(path)) {
-            Files.deleteIfExists(path);
-            return;
-        }
-        Files.walkFileTree(path, new java.nio.file.SimpleFileVisitor<Path>() {
-            @Override
-            public java.nio.file.FileVisitResult visitFile(Path file,
-                    java.nio.file.attribute.BasicFileAttributes attrs) throws IOException {
-                Files.deleteIfExists(file);
-                return java.nio.file.FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public java.nio.file.FileVisitResult postVisitDirectory(Path folder, IOException exc)
-                    throws IOException {
-                if (exc != null) throw exc;
-                Files.deleteIfExists(folder);
-                return java.nio.file.FileVisitResult.CONTINUE;
-            }
-        });
-    }
 }

@@ -218,12 +218,7 @@ public final class SelfUpdate {
         IOException last = null;
         for (int attempt = 0; attempt < 40; attempt++) {
             try {
-                try {
-                    Files.move(from, to, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                    Files.move(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
+                Io.moveAtomic(from, to);
                 return;
             } catch (IOException e) {
                 last = e;
@@ -283,7 +278,7 @@ public final class SelfUpdate {
             cmd.add("cmd.exe");
             cmd.add("/c");
             cmd.add(self.toAbsolutePath().toString());
-        } else if (name.endsWith(".sh")) {
+        } else if (name.endsWith(".sh") || name.endsWith(".command")) {
             // run the script header through sh so it works without the executable bit
             cmd.add("/bin/sh");
             cmd.add(self.toAbsolutePath().toString());

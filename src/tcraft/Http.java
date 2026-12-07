@@ -388,7 +388,7 @@ public final class Http {
                                             boolean gzip) throws IOException {
         IOException last = null;
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            if (attempt > 0) sleep(BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)]);
+            if (attempt > 0) Threads.sleep(BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)]);
             try {
                 return follow(method, url, body, timeout, headers, contentType, gzip);
             } catch (InterruptedException e) {
@@ -475,7 +475,7 @@ public final class Http {
         IOException last = null;
         long nextDelay = BACKOFF_MS[0];
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            if (attempt > 0) sleep(nextDelay);
+            if (attempt > 0) Threads.sleep(nextDelay);
             HttpResponse<InputStream> resp;
             try {
                 resp = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
@@ -504,6 +504,9 @@ public final class Http {
             }
             try (InputStream raw = resp.body()) {
                 return readText(raw, resp);
+            } catch (TooLargeException e) {
+                // A too-large body will not shrink on retry
+                throw e;
             } catch (IOException e) {
                 last = e;
                 nextDelay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
@@ -559,7 +562,7 @@ public final class Http {
     public static byte[] getBytes(String url) throws IOException {
         IOException last = null;
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            if (attempt > 0) sleep(BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)]);
+            if (attempt > 0) Threads.sleep(BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)]);
             HttpRequest req = HttpRequest.newBuilder(httpUri(url))
                     .timeout(Duration.ofSeconds(15))
                     .header("User-Agent", UA)
@@ -612,53 +615,6 @@ public final class Http {
                     } catch (java.io.IOException e) {
                         throw new CompletionException(e);
                     }
-                });
-    }
-
-    public static CompletableFuture<byte[]> getBytesAsync(String url) {
-        return bytesAttempt(url, 0);
-    }
-
-    private static CompletableFuture<byte[]> bytesAttempt(String url, int attempt) {
-        HttpRequest req;
-        try {
-            req = HttpRequest.newBuilder(httpUri(url))
-                    .timeout(Duration.ofSeconds(15))
-                    .header("User-Agent", UA)
-                    .GET()
-                    .build();
-        } catch (IOException e) {
-            return CompletableFuture.failedFuture(e);
-        }
-        return client.sendAsync(req, HttpResponse.BodyHandlers.ofInputStream())
-                .handle((resp, err) -> {
-                    if (err != null) throw new CompletionException(unwrap(err));
-                    int code = resp.statusCode();
-                    // 同 8MB 上限
-                    try (java.io.InputStream body = resp.body()) {
-                        if (code >= 200 && code < 300) return Fetch.readAll(body, 20_000, 8L * 1024 * 1024);
-                        long retryAfter = retryAfterMs(resp);
-                        throw new CompletionException(new StatusException(code, retryAfter));
-                    } catch (java.io.IOException e) {
-                        throw new CompletionException(e);
-                    }
-                })
-                .exceptionallyCompose(e -> {
-                    Throwable cause = unwrap(e);
-                    if (attempt + 1 >= MAX_ATTEMPTS || !retryable(cause)) {
-                        return CompletableFuture.failedFuture(cause);
-                    }
-                    long delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
-                    if (cause instanceof StatusException se && se.retryAfterMs > 0) {
-                        delay = Math.min(se.retryAfterMs, 5000);
-                    }
-                    CompletableFuture<byte[]> next = new CompletableFuture<>();
-                    CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS, ASYNC)
-                            .execute(() -> bytesAttempt(url, attempt + 1).whenComplete((v, ex) -> {
-                                if (ex != null) next.completeExceptionally(unwrap(ex));
-                                else next.complete(v);
-                            }));
-                    return next;
                 });
     }
 
@@ -729,7 +685,7 @@ public final class Http {
                                     int maxAttempts) throws IOException {
         IOException last = null;
         for (int attempt = 0; attempt < maxAttempts; attempt++) {
-            if (attempt > 0) sleep(BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)]);
+            if (attempt > 0) Threads.sleep(BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)]);
             HttpRequest.Builder builder = HttpRequest.newBuilder(httpUri(url))
                     .timeout(timeout)
                     .header("User-Agent", UA)
@@ -800,11 +756,6 @@ public final class Http {
         return code == 408 || code == 429 || code >= 500;
     }
 
-    private static boolean retryable(Throwable t) {
-        if (t instanceof StatusException se) return retryable(se.code);
-        return t instanceof IOException;
-    }
-
     private static long retryAfterMs(HttpResponse<?> resp) {
         try {
             return resp.headers().firstValue("retry-after")
@@ -848,11 +799,4 @@ public final class Http {
         }
     }
 
-    private static void sleep(long ms) {
-        try {
-            TimeUnit.MILLISECONDS.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
 }

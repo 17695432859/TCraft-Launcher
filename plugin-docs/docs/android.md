@@ -29,7 +29,7 @@ TCraft Launcher 安卓版使用 Kotlin 与 Jetpack Compose 编写，面向 Andro
 
 ## 构建
 
-需要 JDK 17 及以上与 Android SDK 35，在 `android` 分支的 `Android/` 目录执行：
+需要 JDK 17 及以上与 Android SDK 35，在仓库 `Android/` 目录执行：
 
 ```bash
 ./gradlew :app:assembleRelease
@@ -46,11 +46,11 @@ Windows 使用 `gradlew.bat`。产物位于 `app/build/outputs/apk/release/app-r
 
 - 安卓版使用独立版本号，测试版标签为 `vX.Y.Z-android`，在 Release 中标记为预发布
 - Release 资产为 APK 与对应 `.sha256`
-- 首个测试版为 [`v1.0.0-android`](https://github.com/Damianjiang/TCraft-Launcher/releases/tag/v1.0.0-android)，桌面版的 `v1.0.0` 标签不受影响
+- 首个测试版为 `v1.0.0-android`，桌面版的 `v1.0.0` 标签不受影响
 
 ## 许可证
 
-安卓客户端整体按 GNU GPLv3 发布，完整文本见 [`Android/LICENSE`](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/LICENSE)，第三方组件与来源见 [`Android/NOTICE.md`](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/NOTICE.md)。
+安卓客户端整体按 GNU GPLv3 发布，完整文本见 `Android/LICENSE`，第三方组件与来源见 `Android/NOTICE.md`。
 
 仓库根目录的桌面版、文档站与官网仍按 MIT 许可证发布。
 

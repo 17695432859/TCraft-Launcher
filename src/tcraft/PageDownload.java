@@ -10,7 +10,6 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.*;
-import javafx.scene.paint.Color;
 import javafx.util.Duration;
 
 import javafx.animation.Timeline;
@@ -46,7 +45,6 @@ public class PageDownload implements Page {
         panel.setPadding(new Insets(18, 0, 0, 0));
         panel.setMaxWidth(Double.MAX_VALUE);
         panel.setMaxHeight(Double.MAX_VALUE);
-        String cat = data.downloadCategory;
         panel.getChildren().add(category("原版游戏", "box", "原版游戏"));
         Label group = Ui.label("社区资源", 12, Theme.text);
         group.setOpacity(0.6);
@@ -178,7 +176,6 @@ public class PageDownload implements Page {
         Node statusIcon;
         Label statusLabel;
         StackPane clearBtn;
-        StackPane restoreBtn;
         VBox list;
         String error; // 错误文案 null 表示正常
         boolean available = true;
@@ -449,7 +446,8 @@ public class PageDownload implements Page {
                     rebuildList(lc);
                     refreshAll();
                 });
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // Errors must also clear the loading state, or the card stays empty forever
                 javafx.application.Platform.runLater(() -> {
                     String now = selectVersion == null ? "" : selectVersion.id;
                     if (seq != lc.requestSeq || !now.equals(mc)) return;
@@ -463,10 +461,6 @@ public class PageDownload implements Page {
         }, "TCL-Loader-" + lc.key);
         t.setDaemon(true);
         t.start();
-    }
-
-    private void prefetchAll() {
-        for (LoaderCard lc : loaderCardList) prefetchOne(lc);
     }
 
     private void rebuildList(LoaderCard lc) {
@@ -533,13 +527,39 @@ public class PageDownload implements Page {
     }
 
     private void selectVersionFor(LoaderCard lc, String version) {
+        // Only one game loader can be installed; keep optional Fabric add-ons in sync
+        if (isPrimaryLoader(lc.key)) {
+            for (LoaderCard other : loaderCardList) {
+                if (!other.key.equals(lc.key) && isPrimaryLoader(other.key)) sel.remove(other.key);
+            }
+            if (!Loaders.FABRIC.equals(lc.key)) {
+                sel.remove(Loaders.FABRICAPI);
+                sel.remove(Loaders.OPTIFABRIC);
+            }
+        }
+        if (Loaders.OPTIFABRIC.equals(lc.key)
+                && (sel.getOrDefault(Loaders.FABRIC, "").isEmpty()
+                || sel.getOrDefault(Loaders.OPTIFINE, "").isEmpty())) {
+            return;
+        }
         sel.put(lc.key, version);
         if (lc.card != null) lc.card.setCollapsed(true);
         refreshAll();
     }
 
+    private static boolean isPrimaryLoader(String key) {
+        return Loaders.FORGE.equals(key) || Loaders.NEOFORGE.equals(key) || Loaders.FABRIC.equals(key)
+                || Loaders.LEGACYFABRIC.equals(key) || Loaders.LITELOADER.equals(key);
+    }
+
     private void clearCard(LoaderCard lc) {
         sel.remove(lc.key);
+        if (Loaders.FABRIC.equals(lc.key)) {
+            sel.remove(Loaders.FABRICAPI);
+            sel.remove(Loaders.OPTIFABRIC);
+        } else if (Loaders.OPTIFINE.equals(lc.key)) {
+            sel.remove(Loaders.OPTIFABRIC);
+        }
         if (lc.card != null) lc.card.setCollapsed(true);
         refreshAll();
     }
@@ -575,7 +595,7 @@ public class PageDownload implements Page {
             }
             if (!chosen.isEmpty()) {
                 collapse(lc.statusIcon, true);
-                lc.statusLabel.setText(displayVersion(lc, chosen));
+                lc.statusLabel.setText(chosen);
                 lc.statusLabel.setTextFill(Theme.gray1);
                 collapse(lc.clearBtn, true);
             } else {
@@ -667,10 +687,6 @@ public class PageDownload implements Page {
         renameHint.setText(show ? Lang.t("原名称：") + getSelectName() : "");
         renameHint.setVisible(show);
         restoreBtn.setVisible(show);
-    }
-
-    private String displayVersion(LoaderCard lc, String version) {
-        return version;
     }
 
     private static void collapse(Node n, boolean on) {
@@ -861,12 +877,9 @@ public class PageDownload implements Page {
             win.toast("实例名称不能为空", "", 2);
             return;
         }
-        if (!validInstanceName(name)) {
-            win.toast("实例名称不可用", "不能包含路径分隔符或系统保留字符，也不能使用保留名称。", 2);
-            return;
-        }
-        if (java.nio.file.Files.exists(java.nio.file.Paths.get(data.gameDir, "versions", name))) {
-            win.toast("实例已存在", "请换一个名称，避免覆盖已有的版本目录。", 2);
+        String nameError = Modpacks.instanceNameError(name);
+        if (!nameError.isEmpty()) {
+            win.toast("实例名称不可用", nameError, 2);
             return;
         }
         Inst inst = buildInst(name);
@@ -887,14 +900,6 @@ public class PageDownload implements Page {
             return;
         }
         begin.run();
-    }
-
-    private static boolean validInstanceName(String name) {
-        if (name.length() > 64 || name.equals(".") || name.equals("..")) return false;
-        if (name.matches(".*[\\\\/:*?\"<>|].*")) return false;
-        if (name.endsWith(".") || name.endsWith(" ")) return false;
-        String upper = name.toUpperCase(java.util.Locale.ROOT);
-        return !upper.matches("CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]");
     }
 
     private Inst buildInst(String name) {
@@ -1007,9 +1012,6 @@ public class PageDownload implements Page {
 
     private Node resourceLoadingHost;
 
-    private HBox hintError;
-    private Label hintErrorText;
-
     private int resourcePage = 0;
 
     private void buildResources(VBox page, String category) {
@@ -1099,17 +1101,12 @@ public class PageDownload implements Page {
         final Label status = Ui.label("", 12, Theme.gray2);
         status.setVisible(false);
         status.setManaged(false);
-        hintError = Ui.hint("", 1);
-        // hint 子节点 图标 文字
-        hintErrorText = (Label) hintError.getChildren().get(1);
-        hintError.setVisible(false);
-        hintError.setManaged(false);
         Ui.LoadCard firstLoad = new Ui.LoadCard(Lang.tf("正在加载 %s 列表", Lang.t(category)), "请求资源列表…");
         StackPane firstLoadBox = new StackPane(firstLoad);
         firstLoadBox.setPadding(new Insets(8, 0, 12, 0));
         firstLoadBox.setAlignment(Pos.CENTER_LEFT);
         resourceLoadingHost = firstLoadBox;
-        page.getChildren().addAll(hintError, resourceLoadingHost, status);
+        page.getChildren().addAll(resourceLoadingHost, status);
 
         Ui.Card card = Ui.card(Lang.tf("%s 资源", Lang.t(category)));
         card.setSpacing(0);
@@ -1280,13 +1277,16 @@ public class PageDownload implements Page {
                                 ComboBox<String> sourceCombo, ComboBox<String> versionCombo,
                                 ComboBox<String> loaderCombo, ComboBox<String> tagCombo,
                                 Label status, VBox rows, Label pageLab, StackPane prev, StackPane next) {
-        String source = sourceCombo.getValue();
+        String sourceValue = sourceCombo.getValue();
+        final String source = sourceValue == null || sourceValue.isBlank() ? "全部" : sourceValue;
         final String query = q == null ? "" : q.trim();
-        String version = versionCombo.getEditor().getText() == null ? "" : versionCombo.getEditor().getText().trim();
+        String version = versionCombo.getEditor().getText() == null ? ""
+                : versionCombo.getEditor().getText().trim();
         boolean versionValid = !version.isEmpty() && !version.startsWith("全部")
                 && (version.contains(".") || version.contains("w"));
         int tagIdx = tagCombo.getSelectionModel().getSelectedIndex();
         String[][] tagSet = category.equals("Mod") ? MOD_TAGS : null;
+        if (tagSet != null && (tagIdx < 0 || tagIdx >= tagSet.length)) tagIdx = 0;
         String mrCategory = tagSet != null && tagIdx > 0 ? tagSet[tagIdx][2] : "";
         int cfCategoryId = 0;
         if (tagSet != null && tagIdx > 0 && !tagSet[tagIdx][1].isEmpty()) {
@@ -1296,7 +1296,9 @@ public class PageDownload implements Page {
             }
         }
         final int fCfCategoryId = cfCategoryId;
-        String loader = loaderCombo.isVisible() && loaderCombo.getSelectionModel().getSelectedIndex() > 0
+        final String loader = loaderCombo.isVisible()
+                && loaderCombo.getSelectionModel().getSelectedIndex() > 0
+                && loaderCombo.getValue() != null
                 ? loaderCombo.getValue().toLowerCase(java.util.Locale.ROOT) : null;
         int offset = resourcePage * RESOURCE_PAGE_SIZE;
         boolean wantMr = !source.equals("CurseForge");
@@ -1530,15 +1532,6 @@ public class PageDownload implements Page {
                     if (gen != resourceRequestGen
                             || !"download".equals(win.currentKey)
                             || !category.equals(data.downloadCategory)) return;
-                    String partial = null;
-                    // 单源超时不再占据整块提示；有结果时优先保证列表可读、可操作。
-                    if (hintError != null) {
-                        boolean show = partial != null;
-                        if (show && hintErrorText != null) hintErrorText.setText(Lang.t(partial));
-                        hintError.setVisible(show);
-                        hintError.setManaged(show);
-                        VBox.setMargin(hintError, new Insets(0, 0, show ? 12 : 0, 0));
-                    }
                     if (fList.isEmpty()) {
                         // fError 查表回退
                         status.setText(needsEngine ? Lang.t("中文搜索需要中文引擎")
@@ -1665,7 +1658,7 @@ public class PageDownload implements Page {
         info.loaders.addAll(r.loaders);
         Data.Instance ins = data.instance();
         if (ins != null) {
-            info.targetVersion = ins.version == null ? "" : ins.version;
+            info.targetVersion = InstanceMeta.gameVersion(ins);
             String loaderKey = ins.loader == null ? "" : ins.loader.toLowerCase(java.util.Locale.ROOT);
             if (loaderKey.equals("forge") || loaderKey.equals("fabric")
                     || loaderKey.equals("quilt") || loaderKey.equals("neoforge")) {
@@ -1680,32 +1673,7 @@ public class PageDownload implements Page {
         if (!url.startsWith("http")) {
             return Ui.image(url.isEmpty() ? "NoIcon.png" : url, size, size, true);
         }
-        // 远程图走 RemoteImages
-        StackPane box = new StackPane();
-        box.setPrefSize(size, size);
-        box.setMinSize(size, size);
-        box.setMaxSize(size, size);
-        box.setBackground(Ui.fill(Theme.halfWhite, 6));
-
-        javafx.scene.image.Image cached = RemoteImages.cached(url, size);
-        if (cached != null) {
-            box.getChildren().add(imageView(cached, size));
-            return box;
-        }
-        box.getChildren().add(Ui.image("NoIcon.png", size, size, true));
-        RemoteImages.load(url, size, img -> {
-            if (img != null) box.getChildren().setAll(imageView(img, size));
-        });
-        return box;
-    }
-
-    private static javafx.scene.image.ImageView imageView(javafx.scene.image.Image img, double size) {
-        javafx.scene.image.ImageView iv = new javafx.scene.image.ImageView(img);
-        iv.setFitWidth(size);
-        iv.setFitHeight(size);
-        iv.setPreserveRatio(true);
-        iv.setSmooth(true);
-        return iv;
+        return RemoteImages.imageNode(url, size, 6);
     }
 
     private void buildFavorites(VBox page) {
@@ -1732,7 +1700,7 @@ public class PageDownload implements Page {
     private Node favoriteRow(Data.Favorite f) {
         Resource r = new Resource();
         r.name = f.name.isEmpty() ? f.slug : f.name;
-        r.desc = (typeName(f.type) + (f.desc.isEmpty() ? "" : " · " + f.desc));
+        r.desc = (ResourceInfo.typeLabel(f.type) + (f.desc.isEmpty() ? "" : " · " + f.desc));
         r.icon = f.icon;
         r.slug = f.slug;
         r.projectType = f.type;
@@ -1771,17 +1739,6 @@ public class PageDownload implements Page {
         row.addAction(open);
         row.addAction(remove);
         return row;
-    }
-
-    private String typeName(String type) {
-        return switch (type) {
-            case "modpack" -> "整合包";
-            case "datapack" -> "数据包";
-            case "resourcepack" -> "资源包";
-            case "shader" -> "光影包";
-            case "world" -> "世界";
-            default -> "Mod";
-        };
     }
 
     private void openUrl(String url) {

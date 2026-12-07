@@ -22,8 +22,8 @@ public final class Boot {
 
     public static void main(String[] args) {
         // 优先 IPv4，避免公共镜像域名解析到不可达 IPv6 时卡住几十秒
-        if (System.getProperty("java.net.preferIPv4Addresses") == null) {
-            System.setProperty("java.net.preferIPv4Addresses", "true");
+        if (System.getProperty("java.net.preferIPv4Stack") == null) {
+            System.setProperty("java.net.preferIPv4Stack", "true");
         }
         // 旧实例还在关窗口时先等它释放数据目录和锁 跨平台通用
         args = waitForPrevious(args);
@@ -424,7 +424,7 @@ public final class Boot {
                 throw new IOException("导入未完整写入，"
                         + failed + " 个文件被占用或写入失败，旧数据保留在 " + backup.getFileName());
             }
-            deleteTree(stage);
+            Io.deleteTree(stage);
             return true;
         } catch (Throwable t) {
             System.err.println("[TCL] 应用数据导入失败：" + t);
@@ -505,6 +505,7 @@ public final class Boot {
             @Override
             public java.nio.file.FileVisitResult preVisitDirectory(Path dir,
                     java.nio.file.attribute.BasicFileAttributes attrs) {
+                if (attrs.isSymbolicLink()) return java.nio.file.FileVisitResult.SKIP_SUBTREE;
                 try {
                     Files.createDirectories(base.resolve(payload.relativize(dir)));
                 } catch (Throwable ignored) {
@@ -516,6 +517,7 @@ public final class Boot {
             @Override
             public java.nio.file.FileVisitResult visitFile(Path file,
                     java.nio.file.attribute.BasicFileAttributes attrs) {
+                if (attrs.isSymbolicLink()) return java.nio.file.FileVisitResult.CONTINUE;
                 try {
                     Path out = base.resolve(payload.relativize(file));
                     Files.createDirectories(out.getParent());
@@ -527,19 +529,6 @@ public final class Boot {
             }
         });
         return failed[0];
-    }
-
-    private static void deleteTree(Path dir) {
-        if (dir == null || !Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
-        try (java.util.stream.Stream<Path> stream = Files.walk(dir)) {
-            stream.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (Throwable ignored) {
-                }
-            });
-        } catch (Throwable ignored) {
-        }
     }
 
     private static void fail(String text, Throwable t) {

@@ -119,25 +119,28 @@ public final class CurseForge {
         Map<String, Object> root = Json.obj(Json.parse(get(url.toString(), key)));
         List<Project> out = new ArrayList<>();
         for (Object o : Json.arr(root.get("data"))) {
-            Map<String, Object> m = Json.obj(o);
-            Project p = new Project();
-            p.id = (long) Json.num(m, "id", 0);
-            p.classId = (int) Json.num(m, "classId", 0);
-            p.name = Json.str(m, "name", "");
-            p.slug = Json.str(m, "slug", "");
-            p.summary = Json.str(m, "summary", "");
-            p.downloads = (long) Json.num(m, "downloadCount", 0);
-            Map<String, Object> logo = m.get("logo") instanceof Map ? Json.obj(m.get("logo")) : null;
-            if (logo != null) p.icon = Json.str(logo, "thumbnailUrl", Json.str(logo, "url", ""));
-            Map<String, Object> links = m.get("links") instanceof Map ? Json.obj(m.get("links")) : null;
-            if (links != null) p.website = Json.str(links, "websiteUrl", "");
-            if (p.website.isEmpty() && !p.slug.isEmpty()) {
-                p.website = "https://www.curseforge.com/minecraft/" + section(p.classId) + "/" + p.slug;
-            }
-            out.add(p);
+            out.add(readProject(Json.obj(o)));
         }
         SEARCH_CACHE.put(cacheKey, new Object[]{out, System.currentTimeMillis()});
         return out;
+    }
+
+    private static Project readProject(Map<String, Object> m) {
+        Project p = new Project();
+        p.id = (long) Json.num(m, "id", 0);
+        p.classId = (int) Json.num(m, "classId", 0);
+        p.name = Json.str(m, "name", "");
+        p.slug = Json.str(m, "slug", "");
+        p.summary = Json.str(m, "summary", "");
+        p.downloads = (long) Json.num(m, "downloadCount", 0);
+        Map<String, Object> logo = m.get("logo") instanceof Map ? Json.obj(m.get("logo")) : null;
+        if (logo != null) p.icon = Json.str(logo, "thumbnailUrl", Json.str(logo, "url", ""));
+        Map<String, Object> links = m.get("links") instanceof Map ? Json.obj(m.get("links")) : null;
+        if (links != null) p.website = Json.str(links, "websiteUrl", "");
+        if (p.website.isEmpty() && !p.slug.isEmpty()) {
+            p.website = "https://www.curseforge.com/minecraft/" + section(p.classId) + "/" + p.slug;
+        }
+        return p;
     }
 
     public static List<Object> projectFiles(long id) throws IOException {
@@ -155,21 +158,7 @@ public final class CurseForge {
         if (cached != null) return cached;
         String key = apiKey();
         Map<String, Object> root = Json.obj(Json.parse(get(base() + "/mods/" + id, key)));
-        Map<String, Object> m = Json.obj(root.get("data"));
-        Project p = new Project();
-        p.id = (long) Json.num(m, "id", 0);
-        p.classId = (int) Json.num(m, "classId", 0);
-        p.name = Json.str(m, "name", "");
-        p.slug = Json.str(m, "slug", "");
-        p.summary = Json.str(m, "summary", "");
-        p.downloads = (long) Json.num(m, "downloadCount", 0);
-        Map<String, Object> logo = m.get("logo") instanceof Map ? Json.obj(m.get("logo")) : null;
-        if (logo != null) p.icon = Json.str(logo, "thumbnailUrl", Json.str(logo, "url", ""));
-        Map<String, Object> links = m.get("links") instanceof Map ? Json.obj(m.get("links")) : null;
-        if (links != null) p.website = Json.str(links, "websiteUrl", "");
-        if (p.website.isEmpty() && !p.slug.isEmpty()) {
-            p.website = "https://www.curseforge.com/minecraft/" + section(p.classId) + "/" + p.slug;
-        }
+        Project p = readProject(Json.obj(root.get("data")));
         INFO_CACHE.put(id, p);
         return p;
     }

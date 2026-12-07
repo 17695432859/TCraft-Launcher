@@ -3,10 +3,8 @@ package tcraft;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Map;
 
 public final class Skins {
@@ -32,18 +30,15 @@ public final class Skins {
         Path dir = Theme.skinDir();
         Files.createDirectories(dir);
         Path target = dir.resolve(safe + ".png");
-        Path temp = dir.resolve(safe + ".png.tmp");
+        Path temp = Files.createTempFile(dir, "skin-", ".tmp");
         try {
             Files.write(temp, png);
+            Io.moveAtomic(temp, target);
+        } finally {
             try {
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                Files.deleteIfExists(temp);
+            } catch (Exception ignored) {
             }
-        } catch (IOException e) {
-            Files.deleteIfExists(temp);
-            throw e;
         }
         return "Skins/" + safe + ".png";
     }

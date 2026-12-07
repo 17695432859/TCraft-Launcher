@@ -19,11 +19,12 @@ public final class Base64Safe {
     private static byte[] decode(String text, char c62, char c63) {
         if (text == null) throw new IllegalArgumentException("输入为空");
         int length = text.length();
-        int digits = length;
-        if (length > 0 && text.charAt(length - 1) == '=') {
-            if ((length & 3) != 0) throw new IllegalArgumentException("填充不合法");
-            digits -= length >= 2 && text.charAt(length - 2) == '=' ? 2 : 1;
+        int padding = 0;
+        while (padding < length && text.charAt(length - 1 - padding) == '=') padding++;
+        if (padding > 2 || (padding > 0 && (length & 3) != 0)) {
+            throw new IllegalArgumentException("填充不合法");
         }
+        int digits = length - padding;
         int tail = digits % 4;
         if (tail == 1) throw new IllegalArgumentException("长度不合法");
         byte[] out = new byte[digits / 4 * 3 + (tail == 0 ? 0 : tail - 1)];

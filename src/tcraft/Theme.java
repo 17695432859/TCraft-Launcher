@@ -436,10 +436,6 @@ public final class Theme {
         }
     }
 
-    private static Image cachedImage(Path p) {
-        return cachedImage(p, 0, 0);
-    }
-
     private static Image cachedImage(Path p, int maxWidth, int maxHeight) {
         try {
             java.nio.file.attribute.BasicFileAttributes attrs = Files.readAttributes(p,
@@ -501,7 +497,7 @@ public final class Theme {
                 double hue = (accent.getHue() + 7) % 360;
                 c = Color.hsb(hue, 0.85, c.getBrightness());
             } else if (index == 13) {
-                java.util.Random r = new java.util.Random();
+                java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
                 c = Color.hsb(r.nextInt(360), 0.55 + r.nextDouble() * 0.45, c.getBrightness());
             }
             setAccent(c, false);
@@ -1174,8 +1170,5 @@ public final class Theme {
             }
             node.setStyle("-fx-alignment: center;");
         }
-    }
-    public static Color alpha(Color c, double a) {
-        return new Color(c.getRed(), c.getGreen(), c.getBlue(), a);
     }
 }

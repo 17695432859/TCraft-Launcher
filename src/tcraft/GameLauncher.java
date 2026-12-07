@@ -77,7 +77,8 @@ public final class GameLauncher {
         return file.startsWith(indexes) && !file.equals(indexes) ? file : null;
     }
 
-    private static List<Map<String, Object>> readChain(Path game, String version) throws Exception {        List<Map<String, Object>> chain = new ArrayList<>();
+    private static List<Map<String, Object>> readChain(Path game, String version) throws Exception {
+        List<Map<String, Object>> chain = new ArrayList<>();
         String current = version;
         java.util.Set<String> visited = new java.util.HashSet<>();
         while (current != null && !current.isEmpty()) {
@@ -132,7 +133,7 @@ public final class GameLauncher {
         List<Map<String, Object>> chain = readChain(gameDirOf(instance), instance.version);
         int required = 0;
         for (Map<String, Object> j : chain) {
-            required = Math.max(required, (int) parseNum(
+            required = Math.max(required, (int) Json.parseNum(
                     Json.str(Json.obj(j.get("javaVersion")), "majorVersion", "0"), 0));
         }
         return required;
@@ -242,7 +243,7 @@ public final class GameLauncher {
                 if (libFile != null && !url.isEmpty() && !Files.isRegularFile(libFile)) {
                     out.putIfAbsent(libFile.toAbsolutePath().normalize(),
                             new MissingFile(url, libFile,
-                                    (long) parseNum(Json.str(artifact, "size", "0"), 0), "依赖库 " + path,
+                                    (long) Json.parseNum(Json.str(artifact, "size", "0"), 0), "依赖库 " + path,
                                     Json.str(artifact, "sha1", "")));
                 }
                 Map<String, Object> nativesMap = Json.obj(lib.get("natives"));
@@ -258,7 +259,7 @@ public final class GameLauncher {
                             String nativeUrl = Json.str(nat, "url", "");
                             out.putIfAbsent(nativeFile.toAbsolutePath().normalize(),
                                     new MissingFile(nativeUrl, nativeFile,
-                                            (long) parseNum(Json.str(nat, "size", "0"), 0), "依赖库 " + rel,
+                                            (long) Json.parseNum(Json.str(nat, "size", "0"), 0), "依赖库 " + rel,
                                             Json.str(nat, "sha1", "")));
                         }
                     }
@@ -284,7 +285,7 @@ public final class GameLauncher {
                 if (!url.isEmpty()) {
                     out.putIfAbsent(dir.resolve(id + ".jar").toAbsolutePath().normalize(),
                             new MissingFile(url, dir.resolve(id + ".jar"),
-                                    (long) parseNum(Json.str(client, "size", "0"), 0), "客户端 " + id + ".jar",
+                                    (long) Json.parseNum(Json.str(client, "size", "0"), 0), "客户端 " + id + ".jar",
                                     Json.str(client, "sha1", "")));
                     break;
                 }
@@ -298,7 +299,7 @@ public final class GameLauncher {
             if (file != null && !url.isEmpty() && !Files.isRegularFile(file)) {
                 out.putIfAbsent(file.toAbsolutePath().normalize(),
                         new MissingFile(url, file,
-                                (long) parseNum(Json.str(assetIndex, "size", "0"), 0), "资源索引 " + id + ".json",
+                                (long) Json.parseNum(Json.str(assetIndex, "size", "0"), 0), "资源索引 " + id + ".json",
                                 Json.str(assetIndex, "sha1", "")));
                 break;
             }
@@ -483,7 +484,7 @@ public final class GameLauncher {
         int requiredJava = 0;
         for (Map<String, Object> j : chain) {
             requiredJava = Math.max(requiredJava,
-                    (int) parseNum(Json.str(Json.obj(j.get("javaVersion")), "majorVersion", "0"), 0));
+                    (int) Json.parseNum(Json.str(Json.obj(j.get("javaVersion")), "majorVersion", "0"), 0));
         }
         if (requiredJava > 0) {
             int currentJava = Data.javaMajor(javaExe);
@@ -612,8 +613,10 @@ public final class GameLauncher {
                 throw new Exception(Lang.t("连接认证服务器失败：") + e.getMessage() + Lang.t("，请检查网络或代理设置。"), e);
             }
         }
-        String username = account == null ? "Player" : account.name;
-        String uuid = account == null ? Data.offlineUuid(username) : account.uuid;
+        String username = account == null || account.name == null || account.name.isBlank()
+                ? "Player" : account.name;
+        String uuid = account == null || account.uuid == null || account.uuid.isEmpty()
+                ? Data.offlineUuid(username) : account.uuid;
         uuid = uuid.replace("-", "");
         String accessToken = account != null && account.accessToken != null
                 && !account.accessToken.isEmpty() ? account.accessToken : "0";
@@ -643,14 +646,14 @@ public final class GameLauncher {
 
         int winType = data.getInstanceInt("WindowType", -1);
         if (winType < 0) winType = data.getInt("LaunchWindowType", 1);
-        int winW = (int) parseNum(data.getInstance("WindowWidth",
+        int winW = (int) Json.parseNum(data.getInstance("WindowWidth",
                 data.get("LaunchWindowWidth", "854")), 854);
-        int winH = (int) parseNum(data.getInstance("WindowHeight",
+        int winH = (int) Json.parseNum(data.getInstance("WindowHeight",
                 data.get("LaunchWindowHeight", "480")), 480);
         boolean fullscreen = winType == 0;
         if (winType == 2) {
-            winW = (int) parseNum(data.get("Window.Width", "854"), 854);
-            winH = (int) parseNum(data.get("Window.Height", "600"), 600);
+            winW = (int) Json.parseNum(data.get("Window.Width", "854"), 854);
+            winH = (int) Json.parseNum(data.get("Window.Height", "600"), 600);
         } else if (winType == 4) {
             try {
                 javafx.geometry.Rectangle2D bounds = javafx.stage.Screen.getPrimary().getVisualBounds();
@@ -1289,14 +1292,6 @@ public final class GameLauncher {
         return group + "/" + artifact + "/" + version + "/" + artifact + "-" + version + classifier + ".jar";
     }
 
-    private static double parseNum(String s, double def) {
-        try {
-            return Double.parseDouble(s.trim());
-        } catch (Exception e) {
-            return def;
-        }
-    }
-
     // 版本 JSON 的 JVM 参数不可信 只允许正常运行所需项
     private static List<String> safeJvmArgs(List<String> args) {
         List<String> out = new ArrayList<>();
@@ -1308,6 +1303,11 @@ public final class GameLauncher {
                 i++;
                 continue;
             }
+            if (lower.equals("--module-path") || lower.equals("--upgrade-module-path")
+                    || lower.equals("--patch-module")) {
+                i++;
+                continue;
+            }
             if (lower.startsWith("-cp=") || lower.startsWith("-classpath=")
                     || lower.startsWith("--class-path=")) {
                 continue;
@@ -1316,17 +1316,37 @@ public final class GameLauncher {
                     || lower.startsWith("-agentpath:") || lower.startsWith("-xrunjdwp")
                     || lower.startsWith("-xbootclasspath") || lower.startsWith("-xx:onerror")
                     || lower.startsWith("-xx:onoutofmemoryerror")
+                    || lower.startsWith("--module-path") || lower.startsWith("--upgrade-module-path")
+                    || lower.startsWith("--patch-module")
+                    || lower.startsWith("-xx:heapdumppath") || lower.startsWith("-xx:errorfile")
+                    || lower.startsWith("-xx:sharedarchivefile") || lower.startsWith("-xx:archiveclassesat")
+                    || lower.startsWith("-xx:startflightrecording") || lower.startsWith("-xx:+unlockdiagnostic")
                     || lower.startsWith("-djava.library.path=") || lower.startsWith("-djava.system.class.loader=")
                     || lower.startsWith("-djava.security.manager") || lower.startsWith("-djava.endorsed.dirs=")
                     || lower.startsWith("-djava.ext.dirs=") || lower.startsWith("-djava.class.path=")
                     || lower.startsWith("-dsun.boot.class.path=")
                     || lower.startsWith("-djava.security.properties=")
-                    || lower.startsWith("-djava.security.policy=")) {
+                    || lower.startsWith("-djava.security.policy=")
+                    || unsafeSystemProperty(lower)) {
                 continue;
             }
             out.add(arg);
         }
         return out;
+    }
+
+    // Version JSON must not redirect proxies, trust stores, logging or user paths
+    private static boolean unsafeSystemProperty(String lower) {
+        if (!lower.startsWith("-d")) return false;
+        String key = lower.substring(2);
+        for (String prefix : new String[]{
+                "java.security.", "javax.net.ssl.", "http.proxy", "https.proxy", "socksproxy",
+                "java.home", "user.home", "user.dir", "java.io.tmpdir", "java.util.logging.config",
+                "log4j.configuration", "log4j2.configuration", "logging.config", "jmxremote",
+                "com.sun.management.", "sun.boot.class.path"}) {
+            if (key.startsWith(prefix)) return true;
+        }
+        return false;
     }
 
     private static void extractNatives(Path jar, Path dir) throws Exception {

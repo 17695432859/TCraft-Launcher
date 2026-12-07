@@ -79,6 +79,14 @@ public final class Json {
         return v instanceof Number ? ((Number) v).doubleValue() : def;
     }
 
+    public static double parseNum(String s, double def) {
+        try {
+            return Double.parseDouble(s.trim());
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
     public static boolean bool(Object o, String key, boolean def) {
         Object v = obj(o).get(key);
         return v instanceof Boolean ? (Boolean) v : def;

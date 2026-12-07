@@ -41,19 +41,6 @@ public final class Isolation {
         return dir;
     }
 
-    public static void deleteTree(Path dir) {
-        if (dir == null || !java.nio.file.Files.exists(dir)) return;
-        try (java.util.stream.Stream<Path> walk = java.nio.file.Files.walk(dir)) {
-            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    java.nio.file.Files.deleteIfExists(p);
-                } catch (java.io.IOException ignored) {
-                }
-            });
-        } catch (java.io.IOException ignored) {
-        }
-    }
-
     public static boolean on(Data.Instance ins) {
         if (ins == null) return false;
         if (ins.isolation == ON) return true;

@@ -188,12 +188,23 @@ public final class Files {
     public void zip(Path source, Path zipFile) throws IOException {
         if (!java.nio.file.Files.exists(source)) throw new IOException("source does not exist: " + source);
         createParent(zipFile);
+        Path root = source.toAbsolutePath().normalize();
+        Path zipAbs = zipFile.toAbsolutePath().normalize();
+        // Writing the archive over its input would truncate the source first
+        if (root.equals(zipAbs)) throw new IOException("zip output must differ from source");
         try (ZipOutputStream out = new ZipOutputStream(java.nio.file.Files.newOutputStream(zipFile))) {
             if (java.nio.file.Files.isDirectory(source)) {
-                Path root = source.toAbsolutePath().normalize();
                 java.nio.file.Files.walkFileTree(root, new SimpleFileVisitor<>() {
                     @Override
                     public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                        // Never add the archive that is being written to itself
+                        if (file.toAbsolutePath().normalize().equals(zipAbs)) {
+                            return FileVisitResult.CONTINUE;
+                        }
+                        // Do not follow symlinks out of the source tree
+                        if (attrs.isSymbolicLink()) {
+                            return FileVisitResult.CONTINUE;
+                        }
                         String name = root.relativize(file).toString().replace('\\', '/');
                         out.putNextEntry(new ZipEntry(name));
                         java.nio.file.Files.copy(file, out);
@@ -202,7 +213,8 @@ public final class Files {
                     }
                 });
             } else {
-                out.putNextEntry(new ZipEntry(source.getFileName().toString()));
+                String name = source.getFileName() == null ? "data" : source.getFileName().toString();
+                out.putNextEntry(new ZipEntry(name));
                 java.nio.file.Files.copy(source, out);
                 out.closeEntry();
             }
@@ -249,16 +261,23 @@ public final class Files {
 
     private static void copyDirectory(Path source, Path target, boolean replace) throws IOException {
         Path root = source.toAbsolutePath().normalize();
+        Path targetRoot = target.toAbsolutePath().normalize();
+        // A target inside the source would be walked while it grows
+        if (targetRoot.startsWith(root)) throw new IOException("target is inside source: " + target);
         java.nio.file.Files.walkFileTree(root, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                java.nio.file.Files.createDirectories(target.resolve(root.relativize(dir)));
+                java.nio.file.Files.createDirectories(targetRoot.resolve(root.relativize(dir)));
                 return FileVisitResult.CONTINUE;
             }
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                Path out = target.resolve(root.relativize(file));
+                // Symlinks could point outside the source tree
+                if (attrs.isSymbolicLink()) {
+                    return FileVisitResult.CONTINUE;
+                }
+                Path out = targetRoot.resolve(root.relativize(file));
                 if (replace) {
                     java.nio.file.Files.copy(file, out, StandardCopyOption.REPLACE_EXISTING,
                             StandardCopyOption.COPY_ATTRIBUTES);

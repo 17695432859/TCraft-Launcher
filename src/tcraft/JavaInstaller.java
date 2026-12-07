@@ -79,15 +79,17 @@ public final class JavaInstaller {
         Map<String, Object> files = Json.obj(manifest.get("files"));
         Path base = Resources.home().resolve("java").resolve(key);
         Path target = base.resolve(component);
-        Path temp = base.resolve("." + component + ".tmp");
-        deleteDir(temp);
+        Files.createDirectories(base);
+        // Unique temp/backup names so two installs of one component cannot collide
+        String nonce = java.util.UUID.randomUUID().toString().substring(0, 8);
+        Path temp = base.resolve("." + component + "-" + nonce + ".tmp");
         Files.createDirectories(temp);
 
         int total = files.size();
         if (status != null) status.accept(Lang.t("正在准备 Java 运行时…"));
         if (progress != null) progress.accept(0);
         java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
-        Path backup = base.resolve("." + component + ".old");
+        Path backup = base.resolve("." + component + "-" + nonce + ".old");
         boolean installed = false;
         boolean hadTarget = false;
         List<Map.Entry<String, String>> links = new java.util.ArrayList<>();
@@ -119,7 +121,7 @@ public final class JavaInstaller {
             if (!fileEntries.isEmpty()) {
                 java.util.concurrent.atomic.AtomicBoolean stop =
                         new java.util.concurrent.atomic.AtomicBoolean();
-                java.util.concurrent.atomic.AtomicReference<Exception> firstError =
+                java.util.concurrent.atomic.AtomicReference<Throwable> firstError =
                         new java.util.concurrent.atomic.AtomicReference<>();
                 ExecutorService pool = Executors.newFixedThreadPool(
                         Math.max(1, Math.min(fileEntries.size(), Downloader.downloadThreads(8))), r -> {
@@ -160,8 +162,8 @@ public final class JavaInstaller {
                                 if (progress != null && n % 5 == 0 && total > 0) {
                                     progress.accept(Math.min(0.95, 0.90 * n / total));
                                 }
-                            } catch (Exception e) {
-                                firstError.compareAndSet(null, e);
+                            } catch (Throwable t) {
+                                firstError.compareAndSet(null, t);
                                 stop.set(true);
                             }
                         }));
@@ -169,7 +171,16 @@ public final class JavaInstaller {
                     for (Future<?> f : futures) {
                         try {
                             f.get();
-                        } catch (Exception ignored) {
+                        } catch (java.util.concurrent.ExecutionException e) {
+                            Throwable cause = e.getCause() == null ? e : e.getCause();
+                            firstError.compareAndSet(null, cause);
+                            stop.set(true);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            firstError.compareAndSet(null,
+                                    new java.util.concurrent.CancellationException(Lang.t("已取消")));
+                            stop.set(true);
+                            break;
                         }
                     }
                 } finally {
@@ -178,7 +189,12 @@ public final class JavaInstaller {
                 if (status != null) {
                     status.accept(Lang.tf("正在下载 Java 运行时 %d / %d", Math.min(done.get(), total), total));
                 }
-                if (firstError.get() != null) throw firstError.get();
+                Throwable failure = firstError.get();
+                if (failure != null) {
+                    if (failure instanceof Exception e) throw e;
+                    if (failure instanceof Error e) throw e;
+                    throw new IOException(failure.toString(), failure);
+                }
             }
 
             for (Map.Entry<String, String> link : links) {
@@ -204,7 +220,8 @@ public final class JavaInstaller {
                 try {
                     Files.move(target, backup, StandardCopyOption.REPLACE_EXISTING);
                 } catch (Exception e) {
-                    deleteDir(target);
+                    // Do not delete the old runtime when the backup could not be created
+                    throw new IOException(Lang.t("无法备份旧 Java 运行时"), e);
                 }
             }
             Files.createDirectories(base);

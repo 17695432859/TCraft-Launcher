@@ -112,22 +112,7 @@ public final class Loaders {
     }
 
     private static List<String> optifine(String mc) throws Exception {
-        String json = get("https://bmclapi2.bangbang93.com/optifine/versionList");
-        List<Object> arr = Json.arr(Json.parse(json));
-        List<String> out = new ArrayList<>();
-        for (Object o : arr) {
-            Map<String, Object> m = Json.obj(o);
-            String mcversion = Json.str(m, "mcversion", "");
-            if (!mcversion.equals(mc)) continue;
-            String type = Json.str(m, "type", "").replace("HD_U", "").replace("_", " ");
-            String patch = Json.str(m, "patch", "");
-            String display = (mcversion + " " + type + " " + patch).replace(".0 ", " ").trim();
-            out.add(display.replaceFirst(java.util.regex.Pattern.quote(mc) + "\\s+", ""));
-        }
-        if (out.isEmpty()) {
-            throw new Exception(Lang.t("OptiFine 没有适用于 Minecraft ") + mc + Lang.t(" 的版本"));
-        }
-        return out;
+        return new ArrayList<>(optifineFiles(mc).keySet());
     }
 
     public static Map<String, String> optifineFiles(String mc) throws Exception {

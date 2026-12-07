@@ -144,14 +144,11 @@ public final class StartupWindow {
         if (closed) return;
         closed = true;
         if (window == null) return;
-        try {
-            window.setAlwaysOnTop(false);
-        } catch (Exception ignored) {
-        }
         long wait = 300 - (System.currentTimeMillis() - openedAt);
         Runnable dispose = () -> java.awt.EventQueue.invokeLater(() -> {
-            // AWT 操作只在 EDT
+            // AWT operations must run on EDT
             try {
+                window.setAlwaysOnTop(false);
                 window.setVisible(false);
                 window.dispose();
             } catch (Exception ignored) {
@@ -260,7 +257,7 @@ public final class StartupWindow {
 
         @Override
         public void paint(Graphics g) {
-            paintCard((Graphics2D) g, status, detail, percent, logo);
+            if (g instanceof Graphics2D g2) paintCard(g2, status, detail, percent, logo);
         }
 
         private Image loadLogo() {

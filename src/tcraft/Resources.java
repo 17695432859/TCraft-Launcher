@@ -268,15 +268,17 @@ public final class Resources {
     // 首启补 WebP 库 失败不拦启动
     private static boolean ensureWebp(StartupWindow ui) {
         Path target = webpJar();
-        Path tmp = target.resolveSibling(WEBP_JAR + ".part");
+        Path tmp = null;
         try {
             if (Files.isRegularFile(target) && Files.size(target) > 100_000
-                    && WEBP_SHA256.equals(sha256(target))) return false;
+                    && WEBP_SHA256.equals(Io.sha256Hex(target))) return false;
             try {
                 Files.deleteIfExists(target);
             } catch (Exception ignored) {
             }
             Files.createDirectories(target.getParent());
+            // Unique temp so two launcher processes cannot write the same file
+            tmp = Files.createTempFile(target.getParent(), "webp-", ".part");
             ui.setStatus(Lang.t("正在下载 WebP 解码库…"), 88);
             String[] urls = {
                     "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/org/glavo/webp/0.2.0/webp-0.2.0.jar",
@@ -289,7 +291,7 @@ public final class Resources {
                     if (data == null || data.length < 100_000 || data[0] != 'P' || data[1] != 'K') {
                         throw new IOException(Lang.t("下载内容不是 jar"));
                     }
-                    if (!WEBP_SHA256.equals(sha256(data))) {
+                    if (!WEBP_SHA256.equals(Io.sha256Hex(data))) {
                         throw new IOException(Lang.t("WebP 解码库校验值不匹配"));
                     }
                     Files.write(tmp, data);
@@ -306,7 +308,7 @@ public final class Resources {
             return false;
         } finally {
             try {
-                Files.deleteIfExists(tmp);
+                if (tmp != null) Files.deleteIfExists(tmp);
             } catch (Exception ignored) {
             }
         }
@@ -422,7 +424,9 @@ public final class Resources {
 
     private static boolean fxPresent() {
         try {
+            // Background video needs media; checking only Application lets startup die halfway
             Class.forName("javafx.application.Application", false, Resources.class.getClassLoader());
+            Class.forName("javafx.scene.media.MediaPlayer", false, Resources.class.getClassLoader());
             return true;
         } catch (Throwable t) {
             return false;
@@ -434,7 +438,7 @@ public final class Resources {
             "-XX:CICompilerCount=2",
             "-XX:ActiveProcessorCount=2",
             "-XX:-UsePerfData",
-            "-Djava.net.preferIPv4Addresses=true",
+            "-Djava.net.preferIPv4Stack=true",
             "-Dtcl.jvmTuned=true"
     };
 
@@ -557,10 +561,35 @@ public final class Resources {
             cmd.add(cp);
             cmd.add("tcraft.Boot");
         } else if (builtinFx) {
+            // JavaFX may come from the current JVM --module-path (direct jar launch).
+            // The child JVM does not inherit that module path, so pass it explicitly.
+            String currentModules = System.getProperty("jdk.module.path", "");
+            if (!currentModules.isBlank()) {
+                List<String> absolute = new ArrayList<>();
+                for (String entry : currentModules.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+                    if (!entry.isBlank()) {
+                        absolute.add(Paths.get(entry).toAbsolutePath().normalize().toString());
+                    }
+                }
+                if (!absolute.isEmpty()) {
+                    cmd.add("--module-path=" + String.join(File.pathSeparator, absolute));
+                }
+            }
             cmd.add("--add-modules=" + MODULES);
             cmd.add("--add-exports=javafx.graphics/com.sun.prism=ALL-UNNAMED");
             cmd.add("-cp");
-            cmd.add(cp);
+            // Also support IDE/custom scripts that put JavaFX on -cp; the child does not inherit classpath
+            String parentCp = System.getProperty("java.class.path", "");
+            if (parentCp.isBlank()) {
+                cmd.add(cp);
+            } else {
+                java.util.LinkedHashSet<String> entries = new java.util.LinkedHashSet<>();
+                for (String entry : (cp + File.pathSeparator + parentCp)
+                        .split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+                    if (!entry.isBlank()) entries.add(entry);
+                }
+                cmd.add(String.join(File.pathSeparator, entries));
+            }
             cmd.add("tcraft.Boot");
         } else {
             // 运行库未就绪 交给 bootstrap 引导
@@ -660,7 +689,6 @@ public final class Resources {
     }
 
     private static void extractAllNatives(Path dir, String classifier, String version) throws IOException {
-        Path marker = dir.resolve(".natives");
         String expected = version + "-" + classifier;
         if (readNativeManifest(dir, expected) != null && nativesPresent(dir, classifier, version)) {
             return;
@@ -866,20 +894,6 @@ public final class Resources {
             while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
         }
         return java.util.HexFormat.of().formatHex(md.digest());
-    }
-
-    private static String sha256(Path file) throws Exception {
-        MessageDigest md = MessageDigest.getInstance("SHA-256");
-        try (InputStream in = Files.newInputStream(file)) {
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
-        }
-        return java.util.HexFormat.of().formatHex(md.digest());
-    }
-
-    private static String sha256(byte[] data) throws Exception {
-        return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
     }
 
     private static java.util.List<String> extractNatives(Path jar, Path dir) throws IOException {

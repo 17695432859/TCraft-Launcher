@@ -596,11 +596,20 @@ public final class EasyTier {
         pb.redirectErrorStream(true);
         Process p = pb.start();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
+        java.util.concurrent.atomic.AtomicBoolean overflow = new java.util.concurrent.atomic.AtomicBoolean();
         Thread reader = new Thread(() -> {
             try (InputStream in = p.getInputStream()) {
                 byte[] buf = new byte[8192];
                 int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                long total = 0;
+                while ((n = in.read(buf)) > 0) {
+                    if (total + n > 16L * 1024 * 1024) {
+                        overflow.set(true);
+                        continue;
+                    }
+                    out.write(buf, 0, n);
+                    total += n;
+                }
             } catch (Exception ignored) {
             }
         });
@@ -611,6 +620,7 @@ public final class EasyTier {
             throw new Exception(Lang.t("联机模块 CLI 在 ") + timeoutMs + Lang.t("ms 内没有响应"));
         }
         reader.join(1000);
+        if (overflow.get()) throw new Exception(Lang.t("联机模块 CLI 输出过大"));
         return out.toString(StandardCharsets.UTF_8);
     }
 
@@ -624,10 +634,6 @@ public final class EasyTier {
         public double ping;
         public boolean relay;
         public int natType = 10;
-
-        public boolean self() {
-            return type == PEER_SELF;
-        }
     }
 
     public static List<Peer> peers(int port) throws Exception {
@@ -689,7 +695,16 @@ public final class EasyTier {
     private static String runCommand(String... cmd) throws Exception {
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         // 进程不关 stdout 时 transferTo 永远阻塞 先等退出
-        if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly();
+        if (!p.waitFor(3, TimeUnit.SECONDS)) {
+            p.destroyForcibly();
+            // Wait for the pipe to close, otherwise transferTo can block forever
+            if (!p.waitFor(2, TimeUnit.SECONDS)) {
+                try {
+                    p.getInputStream().close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (InputStream in = p.getInputStream()) {
             in.transferTo(out);
@@ -711,7 +726,7 @@ public final class EasyTier {
         Map<String, Object> root = Json.obj(Json.parse(text));
         List<Object> items = Json.arr(Json.obj(root.get("data")), "items");
         List<Node> out = new ArrayList<>();
-        java.util.Random random = new java.util.Random();
+        java.util.concurrent.ThreadLocalRandom random = java.util.concurrent.ThreadLocalRandom.current();
         for (Object item : items) {
             Map<String, Object> m = Json.obj(item);
             int id = (int) Json.num(m, "id", -1);

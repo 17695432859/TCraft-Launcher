@@ -14,14 +14,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.http.HttpTimeoutException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -456,7 +452,7 @@ public final class ZhEngineInstaller {
                                     ZhEngine.termCount(), ZhEngine.projectCount()), 1);
                     if (onInstalled != null) onInstalled.run();
                 }));
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 try {
                     Files.deleteIfExists(part);
                 } catch (IOException ignored) {
@@ -489,12 +485,7 @@ public final class ZhEngineInstaller {
     }
 
     private static void moveData(Path part) throws IOException {
-        try {
-            Files.move(part, ZhEngine.dataFile(),
-                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(part, ZhEngine.dataFile(), StandardCopyOption.REPLACE_EXISTING);
-        }
+        Io.moveAtomic(part, ZhEngine.dataFile());
     }
 
     private static String fastestFileBase(Manifest m) {
@@ -571,7 +562,7 @@ public final class ZhEngineInstaller {
     private static void verify(Path file, Manifest m) throws IOException {
         long size = Files.size(file);
         if (size != m.size) throw new IOException(Lang.t("文件大小不符"));
-        String hash = sha256(file);
+        String hash = Io.sha256Hex(file);
         if (!hash.equals(m.sha256)) throw new IOException(Lang.t("文件校验失败"));
     }
 
@@ -582,28 +573,7 @@ public final class ZhEngineInstaller {
                 + "sha256=" + m.sha256 + "\n"
                 + "updated=" + m.updated + "\n"
                 + "notes=" + m.notes.replace("\n", " ") + "\n";
-        Path tmp = ZhEngine.dir().resolve("meta.txt.part");
-        Files.writeString(tmp, text, StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, ZhEngine.metaFile(),
-                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, ZhEngine.metaFile(), StandardCopyOption.REPLACE_EXISTING);
-        }
-    }
-
-    private static String sha256(Path file) throws IOException {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            try (InputStream in = Files.newInputStream(file)) {
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
-            }
-            return HexFormat.of().formatHex(md.digest());
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IOException("SHA-256 unavailable", e);
-        }
+        Io.writeStringAtomic(ZhEngine.metaFile(), text);
     }
 
     private static String kb(long bytes) {

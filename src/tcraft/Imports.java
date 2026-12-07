@@ -95,15 +95,10 @@ public final class Imports {
 
     // Copy to a sibling temp file first so a failed copy never leaves a truncated mod behind
     private static void copyInto(Path source, Path destination) throws java.io.IOException {
-        Path tmp = destination.resolveSibling(destination.getFileName() + ".tcl-import.tmp");
+        Path tmp = Files.createTempFile(destination.getParent(), ".tcl-import-", ".tmp");
         try {
             Files.copy(source, tmp, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            try {
-                Files.move(tmp, destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
+            Io.moveAtomic(tmp, destination);
         } finally {
             try {
                 Files.deleteIfExists(tmp);

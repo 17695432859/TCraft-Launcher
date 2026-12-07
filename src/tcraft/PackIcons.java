@@ -2,7 +2,6 @@ package tcraft;
 
 import javafx.scene.image.Image;
 
-import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -85,7 +84,7 @@ final class PackIcons {
         for (String name : NAMES) {
             Path file = child(dir, name);
             if (file != null) {
-                Image image = decode(Files.readAllBytes(file));
+                Image image = Images.thumbnail(Files.readAllBytes(file), MAX_BYTES, 128);
                 if (image != null) return image;
             }
         }
@@ -126,7 +125,7 @@ final class PackIcons {
         }
         files.sort(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(Locale.ROOT)));
         for (Path file : files) {
-            Image image = decode(Files.readAllBytes(file));
+            Image image = Images.thumbnail(Files.readAllBytes(file), MAX_BYTES, 128);
             if (image != null) return image;
         }
         return null;
@@ -208,26 +207,7 @@ final class PackIcons {
         long size = entry.getSize();
         if (size > MAX_BYTES) return null;
         try (InputStream in = zip.getInputStream(entry)) {
-            return decode(Io.read(in, MAX_BYTES));
-        }
-    }
-
-    private static Image decode(byte[] data) {
-        if (data == null || data.length == 0 || data.length > MAX_BYTES) return null;
-        if (ImageSafety.tooLarge(data)) return null;
-        int width = 128;
-        int height = 128;
-        long[] size = ImageSafety.sizeOf(data);
-        if (size != null && size[0] > 0 && size[1] > 0) {
-            double scale = Math.min(1.0, 128.0 / Math.max(size[0], size[1]));
-            width = Math.max(1, (int) Math.round(size[0] * scale));
-            height = Math.max(1, (int) Math.round(size[1] * scale));
-        }
-        try (ByteArrayInputStream in = new ByteArrayInputStream(data)) {
-            Image image = new Image(in, width, height, true, true);
-            return image.isError() || image.getWidth() <= 0 || image.getHeight() <= 0 ? null : image;
-        } catch (Exception e) {
-            return null;
+            return Images.thumbnail(Io.read(in, MAX_BYTES), MAX_BYTES, 128);
         }
     }
 }

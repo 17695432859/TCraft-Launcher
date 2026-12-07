@@ -10,10 +10,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -22,7 +20,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -109,7 +106,8 @@ public final class DataBackup {
 
     private static void exportTo(MainWindow win, Path target) {
         Path base = Data.get().baseDir().toAbsolutePath().normalize();
-        Path part = target.resolveSibling(target.getFileName() + ".part");
+        Path part = target.resolveSibling(target.getFileName() + "."
+                + java.util.UUID.randomUUID().toString().substring(0, 8) + ".part");
         int generation = win.importPanel.begin(Lang.t("正在导出数据"), target.getFileName().toString(), 0);
         win.importPanel.note(Lang.t("导出期间请勿关闭启动器；备份包含配置、实例、插件、皮肤和预设。"));
         Threads.start("TCL-DataExport", () -> {
@@ -184,7 +182,7 @@ public final class DataBackup {
                                                                    java.nio.file.attribute.BasicFileAttributes attrs) {
                 if (dir.equals(base)) return java.nio.file.FileVisitResult.CONTINUE;
                 String rel = base.relativize(dir).toString().replace('\\', '/');
-                return skipExport(rel)
+                return skipEntry(rel)
                         ? java.nio.file.FileVisitResult.SKIP_SUBTREE
                         : java.nio.file.FileVisitResult.CONTINUE;
             }
@@ -198,7 +196,7 @@ public final class DataBackup {
                     return java.nio.file.FileVisitResult.CONTINUE;
                 }
                 String rel = base.relativize(file).toString().replace('\\', '/');
-                if (!skipExport(rel)) out.add(file);
+                if (!skipEntry(rel)) out.add(file);
                 return java.nio.file.FileVisitResult.CONTINUE;
             }
         });
@@ -206,7 +204,7 @@ public final class DataBackup {
         return out;
     }
 
-    private static boolean skipExport(String rel) {
+    private static boolean skipEntry(String rel) {
         if (rel.isEmpty()) return true;
         if (rel.equals("launcher.lock") || rel.equals(Data.CACHE_MARKER)
                 || rel.equals("TCraftLauncher.jar")) return true;
@@ -231,7 +229,7 @@ public final class DataBackup {
                 Platform.runLater(() -> win.importPanel.finish(generation, Lang.t("导入完成，正在重启"),
                         () -> restart(win, staging)));
             } catch (Throwable t) {
-                deleteTree(staging);
+                Io.deleteTree(staging);
                 Platform.runLater(() -> {
                     win.importPanel.close();
                     Dialogs.message(win, Lang.t("导入失败"), message(t), true, Lang.t("确定"));
@@ -254,7 +252,7 @@ public final class DataBackup {
                 String entryName = entry.getName().replace('\\', '/');
                 if (!entryName.startsWith(DATA_PREFIX)) continue;
                 String rel = entryName.substring(DATA_PREFIX.length());
-                if (rel.isEmpty() || skipImport(rel)) continue;
+                if (skipEntry(rel)) continue;
                 Path out = dataRoot.resolve(rel).normalize();
                 if (!out.startsWith(dataRoot)) throw new IOException("备份包含非法路径：" + rel);
                 Files.createDirectories(out.getParent());
@@ -273,15 +271,6 @@ public final class DataBackup {
             throw new IOException("备份里没有 config.properties，不是有效的 TCraft 数据备份");
         }
         Files.writeString(staging.resolve(IMPORT_MARKER), importMarker(), StandardCharsets.UTF_8);
-    }
-
-    private static boolean skipImport(String rel) {
-        if (rel.equals("launcher.lock") || rel.equals(Data.CACHE_MARKER)
-                || rel.equals("TCraftLauncher.jar")) return true;
-        if (rel.endsWith(".part") || rel.endsWith(".tmp") || rel.endsWith(".import.tmp")
-                || rel.endsWith(".old") || rel.endsWith(".bak")) return true;
-        String first = rel.contains("/") ? rel.substring(0, rel.indexOf('/')) : rel;
-        return SKIP_DIRS.contains(first);
     }
 
     private static void restart(MainWindow win, Path staging) {
@@ -339,7 +328,7 @@ public final class DataBackup {
                 String name = entry.getName().replace('\\', '/');
                 if (!name.startsWith(DATA_PREFIX)) continue;
                 String rel = name.substring(DATA_PREFIX.length());
-                if (rel.isEmpty() || skipImport(rel)) continue;
+                if (skipEntry(rel)) continue;
                 if (hasBadPath(rel)) throw new IOException("备份包含非法路径：" + rel);
                 long size = entry.getSize();
                 if (size < 0 || size > MAX_FILE) throw new IOException("备份文件大小异常：" + rel);
@@ -409,24 +398,7 @@ public final class DataBackup {
     }
 
     private static void move(Path from, Path to) throws IOException {
-        try {
-            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
-        }
-    }
-
-    private static void deleteTree(Path dir) {
-        if (dir == null || !Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) return;
-        try (Stream<Path> stream = Files.walk(dir)) {
-            stream.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (Throwable ignored) {
-                }
-            });
-        } catch (Throwable ignored) {
-        }
+        Io.moveAtomic(from, to);
     }
 
     private static String sizeText(long bytes) {

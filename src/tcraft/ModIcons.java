@@ -2,7 +2,6 @@ package tcraft;
 
 import javafx.scene.image.Image;
 
-import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -175,7 +174,7 @@ final class ModIcons {
             long size = entry.getSize();
             if (size > MAX_BYTES) return null;
             try (InputStream in = zip.getInputStream(entry)) {
-                return decode(Io.read(in, MAX_BYTES));
+                return Images.thumbnail(Io.read(in, MAX_BYTES), MAX_BYTES, 128);
             }
         } catch (Exception ignored) {
             return null;
@@ -227,28 +226,9 @@ final class ModIcons {
             long size = best.getSize();
             if (size > MAX_BYTES) return null;
             try (InputStream in = zip.getInputStream(best)) {
-                return decode(Io.read(in, MAX_BYTES));
+                return Images.thumbnail(Io.read(in, MAX_BYTES), MAX_BYTES, 128);
             }
         } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private static Image decode(byte[] data) {
-        if (data == null || data.length == 0 || data.length > MAX_BYTES) return null;
-        if (ImageSafety.tooLarge(data)) return null;
-        int width = 128;
-        int height = 128;
-        long[] size = ImageSafety.sizeOf(data);
-        if (size != null && size[0] > 0 && size[1] > 0) {
-            double scale = Math.min(1.0, 128.0 / Math.max(size[0], size[1]));
-            width = Math.max(1, (int) Math.round(size[0] * scale));
-            height = Math.max(1, (int) Math.round(size[1] * scale));
-        }
-        try (ByteArrayInputStream in = new ByteArrayInputStream(data)) {
-            Image image = new Image(in, width, height, true, true);
-            return image.isError() || image.getWidth() <= 0 || image.getHeight() <= 0 ? null : image;
-        } catch (Exception e) {
             return null;
         }
     }

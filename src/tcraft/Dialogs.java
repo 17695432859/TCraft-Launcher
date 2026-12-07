@@ -31,22 +31,7 @@ public final class Dialogs {
     // onCancel 非空时禁用遮罩关闭
     public static void confirm(MainWindow win, String title, String message, Runnable onOk,
                                boolean warn, Runnable onCancel) {
-        VBox card = new VBox(0);
-        card.setPadding(new Insets(22, 22, 23, 22));
-        card.setPrefWidth(400);
-        card.setMinWidth(400);
-        card.setBackground(Ui.fill(Theme.dialogBg, 7));
-        card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label t = Ui.semi(title, 23, warn ? Theme.red : Theme.accentDark);
-        t.setPadding(new Insets(0, 70, 9, 7));
-        t.setWrapText(true);
-        Region line = Ui.line(warn ? Theme.red : Theme.accentDark, 2);
-        line.setMaxWidth(Double.MAX_VALUE);
-        Label body = Ui.label(message, 15, Theme.text);
-        body.setWrapText(true);
-        body.setMaxWidth(360);
-        body.setPadding(new Insets(0, 15, 0, 7));
-        VBox.setMargin(body, new Insets(13, 0, 17, 0));
+        VBox card = textCard(title, message, warn);
         HBox actions = new HBox(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         Runnable ok = onCancel == null
@@ -67,26 +52,13 @@ public final class Dialogs {
                     win.closeModal();
                     if (onCancel != null) onCancel.run();
                 }));
-        card.getChildren().addAll(t, line, body, actions);
+        card.getChildren().add(actions);
         win.showModal(card, onCancel == null, warn ? Theme.warnMask : null);
         // 被顶掉时放行等待方
         if (onCancel != null) win.setModalCloseHook(onCancel);
     }
 
-    public static void message(MainWindow win, String title, String message) {
-        message(win, title, message, false, "确定");
-    }
-
-    public static void message(MainWindow win, String title, String message, boolean warn, String okText) {
-        message(win, title, message, warn, okText, true);
-    }
-
-    public static void messageForced(MainWindow win, String title, String message) {
-        message(win, title, message, false, "确定", false);
-    }
-
-    private static void message(MainWindow win, String title, String message,
-                                boolean warn, String okText, boolean dismissable) {
+    private static VBox textCard(String title, String message, boolean warn) {
         VBox card = new VBox(0);
         card.setPadding(new Insets(22, 22, 23, 22));
         card.setPrefWidth(400);
@@ -103,11 +75,30 @@ public final class Dialogs {
         body.setMaxWidth(360);
         body.setPadding(new Insets(0, 15, 0, 7));
         VBox.setMargin(body, new Insets(13, 0, 17, 0));
+        card.getChildren().addAll(t, line, body);
+        return card;
+    }
+
+    public static void message(MainWindow win, String title, String message) {
+        message(win, title, message, false, "确定");
+    }
+
+    public static void message(MainWindow win, String title, String message, boolean warn, String okText) {
+        message(win, title, message, warn, okText, true);
+    }
+
+    public static void messageForced(MainWindow win, String title, String message) {
+        message(win, title, message, false, "确定", false);
+    }
+
+    private static void message(MainWindow win, String title, String message,
+                                boolean warn, String okText, boolean dismissable) {
+        VBox card = textCard(title, message, warn);
         HBox actions = new HBox(12);
         actions.setAlignment(Pos.CENTER_RIGHT);
         actions.getChildren().add(Ui.button(okText == null || okText.isEmpty() ? "确定" : okText,
                 warn ? Ui.BTN_RED : Ui.BTN_HIGHLIGHT, win::closeModal));
-        card.getChildren().addAll(t, line, body, actions);
+        card.getChildren().add(actions);
         win.showModal(card, dismissable, warn ? Theme.warnMask : null);
     }
 
@@ -225,7 +216,6 @@ public final class Dialogs {
         });
         VBox.setMargin(purchase, new Insets(0, 0, 12, 2));
         Label error = Ui.label("", 13, Theme.red);
-        final StackPane[] btnRef = new StackPane[1];
         StackPane loginBtn = Ui.button("登录", Ui.BTN_HIGHLIGHT, () -> {
             String n = (name.getText() == null ? "" : name.getText().replace("¨", "").trim());
             Runnable doAdd = () -> {
@@ -245,7 +235,6 @@ public final class Dialogs {
             }
             doAdd.run();
         });
-        btnRef[0] = loginBtn;
         loginBtn.setDisable(true);
         name.textProperty().addListener((o, a, b) -> {
             boolean ok = b != null && !b.trim().isEmpty();

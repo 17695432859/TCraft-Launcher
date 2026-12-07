@@ -346,10 +346,9 @@ public final class Modpacks {
                 tryDownload(task, packFile.downloadUrls, target, packFile.hash);
                 task.subs.get(0).state = Tasks.State.DONE;
                 task.subs.get(1).state = Tasks.State.RUNNING;
-                installFromZip(win, target, name, task, 1);
-            } catch (Exception e) {
+                installFromZip(win, target, name, task, 1, true);
+            } catch (Throwable e) {
                 failTask(win, task, data, name, e);
-            } finally {
             }
         }, "TCL-Modpack-Network-" + name);
         thread.setDaemon(true);
@@ -372,10 +371,9 @@ public final class Modpacks {
                 + (info.loader.isEmpty() ? "" : "，" + info.loader + " " + info.loaderVersion) + "）");
         Thread thread = new Thread(() -> {
             try {
-                installFromZip(win, packPath, name, task, 0);
-            } catch (Exception e) {
+                installFromZip(win, packPath, name, task, 0, false);
+            } catch (Throwable e) {
                 failTask(win, task, data, name, e);
-            } finally {
             }
         }, "TCL-Modpack-Local-" + name);
         thread.setDaemon(true);
@@ -385,8 +383,11 @@ public final class Modpacks {
     // 版本号会拼进目录与下载地址 拒路径分隔与上跳
     static boolean safePackVersion(String value) {
         if (value == null || value.isEmpty()) return true;
+        if (value.equals(".") || value.equals("..")) return false;
         if (value.length() > 64 || value.contains("..") || value.indexOf('/') >= 0
                 || value.indexOf('\\') >= 0 || value.indexOf(':') >= 0) return false;
+        // Windows strips a trailing dot; reject it to avoid two names mapping to one folder
+        if (value.endsWith(".") || value.endsWith(" ")) return false;
         return value.matches("[A-Za-z0-9._+~-]+");
     }
 
@@ -417,7 +418,7 @@ public final class Modpacks {
         return "";
     }
 
-    private static void failTask(MainWindow win, Tasks.Task task, Data data, String instanceName, Exception e) {
+    private static void failTask(MainWindow win, Tasks.Task task, Data data, String instanceName, Throwable e) {
         if (task.canceled) {
             task.state = Tasks.State.CANCELED;
             task.stage = "已取消";
@@ -448,14 +449,14 @@ public final class Modpacks {
             if (selected) data.selectedInstance = data.instances.isEmpty() ? 0
                     : Math.max(0, data.selectedInstance - 1);
             data.save();
-            deleteRecursive(dir);
+            Io.deleteTree(dir);
         } catch (Exception e) {
             data.log("清理整合包实例失败：" + Log.describe(e));
         }
     }
 
     private static void installFromZip(MainWindow win, Path zipPath, String instanceName, Tasks.Task task,
-                                       int fromSub) throws Exception {
+                                       int fromSub, boolean temporaryPack) throws Exception {
         Data data = Data.get();
         int idx = fromSub;
         Path versionFolder = Paths.get(data.gameDir, "versions", instanceName);
@@ -548,9 +549,6 @@ public final class Modpacks {
                         }
                     }
                 }
-            }
-            if (zipPath.getFileName() != null && zipPath.getFileName().toString().startsWith("原始整合包.")) {
-                Files.deleteIfExists(zipPath);
             }
             task.progress = 0.85;
 
@@ -654,9 +652,16 @@ public final class Modpacks {
                     Platform.runLater(win::refreshRight);
                     data.log("整合包版本已就绪：" + instanceName + " → " + actual);
                 } catch (Exception e) {
-                    data.log("写整合包版本 json 失败：" + Log.describe(e));
+                    String detail = "整合包版本文件写入失败：" + Log.describe(e);
+                    data.log(detail);
+                    task.state = Tasks.State.FAILED;
+                    task.error = detail;
+                    task.stage = "整合包版本文件写入失败";
+                    Platform.runLater(() -> win.toast("整合包安装未完成", detail, 3));
+                    throw new java.io.IOException(detail, e);
                 }
             }
+            if (task.state == Tasks.State.FAILED) return;
             task.progress = 1;
             task.state = Tasks.State.DONE;
             task.stage = "整合包安装完成";
@@ -664,6 +669,15 @@ public final class Modpacks {
             task.remainingFiles = 0;
             task.threads = 0;
             data.log("整合包安装完成：" + instanceName + " → " + actual);
+        } finally {
+            // ZipFile is closed before this cleanup; deleting earlier locks the archive on Windows
+            if (temporaryPack) {
+                try {
+                    Files.deleteIfExists(zipPath);
+                } catch (Exception e) {
+                    data.log("清理整合包临时文件失败：" + Log.describe(e));
+                }
+            }
         }
     }
 
@@ -1233,36 +1247,6 @@ public final class Modpacks {
         }
     }
 
-    private static void deleteRecursive(Path dir) {
-        if (dir == null || !Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
-        if (Files.isSymbolicLink(dir)) {
-            try {
-                Files.deleteIfExists(dir);
-            } catch (Exception ignored) {
-            }
-            return;
-        }
-        try {
-            Files.walkFileTree(dir, new java.nio.file.SimpleFileVisitor<Path>() {
-                @Override
-                public java.nio.file.FileVisitResult visitFile(Path file,
-                        java.nio.file.attribute.BasicFileAttributes attrs) throws java.io.IOException {
-                    Files.deleteIfExists(file);
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public java.nio.file.FileVisitResult postVisitDirectory(Path folder, java.io.IOException exc)
-                        throws java.io.IOException {
-                    if (exc != null) throw exc;
-                    Files.deleteIfExists(folder);
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-            });
-        } catch (Exception ignored) {
-        }
-    }
-
     private static final class DownloadJob {
         final List<String> urls;
         final Path target;
@@ -1294,9 +1278,9 @@ public final class Modpacks {
         java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicInteger succeeded = new java.util.concurrent.atomic.AtomicInteger();
         java.util.concurrent.atomic.AtomicLong bytesDone = new java.util.concurrent.atomic.AtomicLong();
-        java.util.concurrent.atomic.AtomicReference<Exception> firstError =
+        java.util.concurrent.atomic.AtomicReference<Throwable> firstError =
                 new java.util.concurrent.atomic.AtomicReference<>();
-        java.util.concurrent.atomic.AtomicReference<Exception> finalError =
+        java.util.concurrent.atomic.AtomicReference<Throwable> finalError =
                 new java.util.concurrent.atomic.AtomicReference<>();
         List<DownloadJob> failed = java.util.Collections.synchronizedList(new ArrayList<>());
         long started = System.nanoTime();
@@ -1325,7 +1309,8 @@ public final class Modpacks {
                         try {
                             tryDownload(task, job.urls, job.target, job.sha1, false);
                             ok = true;
-                        } catch (Exception e) {
+                        } catch (Throwable e) {
+                            // An Error must still be recorded, or the batch reports success with missing files
                             failed.add(job);
                             firstError.compareAndSet(null, e);
                             if (roundNow == 2) finalError.compareAndSet(null, e);
@@ -1361,7 +1346,7 @@ public final class Modpacks {
             batch = new ArrayList<>(failed);
         }
         if (!failed.isEmpty()) {
-            Exception first = finalError.get() != null ? finalError.get() : firstError.get();
+            Throwable first = finalError.get() != null ? finalError.get() : firstError.get();
             throw new java.io.IOException(Lang.tf("%d 个文件下载失败：%s", failed.size(),
                     first == null || first.getMessage() == null ? "网络异常" : first.getMessage()));
         }

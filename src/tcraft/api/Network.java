@@ -263,29 +263,23 @@ public final class Network {
     }
 
     private static URI httpUri(String url) throws IOException {
-        URI uri;
-        try {
-            uri = URI.create(url);
-        } catch (Exception e) {
-            throw new IOException("invalid URL: " + url, e);
-        }
-        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        if (!scheme.equals("http") && !scheme.equals("https")) {
-            throw new IOException("only http/https URLs are supported");
-        }
-        return uri;
+        return uri(url, "http", "https", "URL");
     }
 
     private static URI websocketUri(String url) throws IOException {
+        return uri(url, "ws", "wss", "WebSocket URL");
+    }
+
+    private static URI uri(String url, String first, String second, String label) throws IOException {
         URI uri;
         try {
             uri = URI.create(url);
         } catch (Exception e) {
-            throw new IOException("invalid WebSocket URL: " + url, e);
+            throw new IOException("invalid " + label + ": " + url, e);
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        if (!scheme.equals("ws") && !scheme.equals("wss")) {
-            throw new IOException("only ws/wss URLs are supported");
+        if (!scheme.equals(first) && !scheme.equals(second)) {
+            throw new IOException("only " + first + "/" + second + " URLs are supported");
         }
         return uri;
     }
@@ -305,13 +299,17 @@ public final class Network {
     }
 
     private static byte[] readBytes(InputStream in, long limit) throws IOException {
+        return readBytes(in, limit, "response");
+    }
+
+    private static byte[] readBytes(InputStream in, long limit, String label) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         long total = 0;
         int n;
         while ((n = in.read(buffer)) > 0) {
             total += n;
-            if (total > limit) throw new IOException("response exceeds " + limit + " bytes");
+            if (total > limit) throw new IOException(label + " exceeds " + limit + " bytes");
             out.write(buffer, 0, n);
         }
         return out.toByteArray();
@@ -360,7 +358,17 @@ public final class Network {
 
         @Override
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-            buffer.append(data);
+            int add = data == null ? 0 : data.length();
+            if (buffer.length() + (long) add > 4L * 1024 * 1024) {
+                buffer.setLength(0);
+                closed = true;
+                try {
+                    webSocket.sendClose(1009, "message too big");
+                } catch (Exception ignored) {
+                }
+                return null;
+            }
+            if (data != null) buffer.append(data);
             if (last) {
                 String message = buffer.toString();
                 buffer.setLength(0);
@@ -474,16 +482,7 @@ public final class Network {
         }
 
         private static byte[] readBytesToLimit(InputStream in, int maxBytes) throws IOException {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int total = 0;
-            int n;
-            while ((n = in.read(buffer)) > 0) {
-                total += n;
-                if (total > maxBytes) throw new IOException("TCP response exceeds " + maxBytes + " bytes");
-                out.write(buffer, 0, n);
-            }
-            return out.toByteArray();
+            return readBytes(in, maxBytes, "TCP response");
         }
     }
 

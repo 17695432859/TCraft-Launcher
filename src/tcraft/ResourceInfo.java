@@ -45,4 +45,16 @@ public class ResourceInfo {
     public boolean isCurseForge() {
         return "curseforge".equals(platform);
     }
+
+    // Single user-facing label for resource types; pages must not keep private copies.
+    public static String typeLabel(String type) {
+        return switch (type == null ? "" : type) {
+            case "modpack" -> "整合包";
+            case "datapack" -> "数据包";
+            case "resourcepack" -> "资源包";
+            case "shader" -> "光影包";
+            case "world" -> "世界";
+            default -> "Mod";
+        };
+    }
 }

@@ -16,7 +16,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-blue?style=flat-square)](https://github.com/Damianjiang/TCraft-Launcher/releases)
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?style=flat-square)](https://learn.microsoft.com/java/openjdk/download#openjdk-17)
 
-[下载最新版](https://github.com/Damianjiang/TCraft-Launcher/releases/latest) · [安卓测试版](https://github.com/Damianjiang/TCraft-Launcher/releases/tag/v1.0.0-android) · [官网](https://tcraft.pages.dev) · [反馈问题](https://github.com/Damianjiang/TCraft-Launcher/issues) · [邮箱](mailto:orange38665@qq.com) · [QQ 群](https://qm.qq.com/q/UONlv4VgwE)（1131373915）
+[下载最新版](https://github.com/Damianjiang/TCraft-Launcher/releases/latest) · [官网](https://tcraft.pages.dev) · [反馈问题](https://github.com/Damianjiang/TCraft-Launcher/issues) · [邮箱](mailto:orange38665@qq.com) · [QQ 群](https://qm.qq.com/q/UONlv4VgwE)（1131373915）
 
 <img src="website/assets/screenshots/01-home.jpg" width="820" alt="TCraft Launcher 主页">
 
@@ -64,10 +64,9 @@
 
 安卓版位于 `android` 分支，使用 Kotlin 与 Jetpack Compose 编写，支持 Android 8.0 及以上 arm64 设备。当前为 1.0.0 测试版，启动、版本安装、实例管理、资源下载等主流程已经可用，部分界面细节和功能仍在补齐。
 
-- 源码与构建说明：[`android` 分支的 Android/README.md](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/README.md)
+- 源码与构建说明：[`Android/README.md`](Android/README.md)
 - 安卓分支：`android`，桌面版继续在 `main` 维护
 - 测试版标签以 `vX.Y.Z-android` 命名，Release 中标记为预发布
-- 首个测试版：[`v1.0.0-android`](https://github.com/Damianjiang/TCraft-Launcher/releases/tag/v1.0.0-android)
 
 ## 下载
 
@@ -79,8 +78,6 @@
 | macOS | `TCraftLauncher-<版本>.jar` | 双击或 `java -jar TCraftLauncher-<版本>.jar`；需要 Java 17+ |
 | Linux | `TCraftLauncher-<版本>-linux.sh` | `chmod +x` 后执行；也可直接 `sh TCraftLauncher-<版本>-linux.sh` |
 | Android | `TCraft-Launcher-Android-<版本>.apk` | 直接安装；需要 Android 8.0+、arm64 |
-
-安卓测试版不进入 `latest`，请到 [`v1.0.0-android`](https://github.com/Damianjiang/TCraft-Launcher/releases/tag/v1.0.0-android) 下载 APK 与校验文件。
 
 需要 Java 17+；首次启动按平台下载 JavaFX 与 WebP 解码库到 `.tcl`。配置、日志和数据都在启动器同目录的 `.tcl` 内，不写注册表、不装服务。旧版本留在 `~/.tcraft-launcher-javafx` 的数据会在首次启动时自动搬进 `.tcl`；只有程序目录确实不可写（如装在 `/Applications`、`Program Files`）时才退回用户目录下的 `.tcl`。
 
@@ -112,14 +109,14 @@ npm run docs:build
 
 产物生成到 `website/wiki/`，该目录已加入 `.gitignore`，由 GitHub Actions 部署时重新构建，不提交到仓库。
 
-安卓版需要 JDK 17+ 与 Android SDK 35，在 `android` 分支的 `Android/` 下执行：
+安卓版需要 JDK 17+ 与 Android SDK 35，在 `Android/` 下执行：
 
 ```bash
 cd Android
 ./gradlew :app:assembleRelease
 ```
 
-产物位于 `app/build/outputs/apk/release/app-release.apk`，只包含 arm64。详细说明见 [`Android/README.md`](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/README.md)。
+产物位于 `app/build/outputs/apk/release/app-release.apk`，只包含 arm64。详细说明见 [`Android/README.md`](Android/README.md)。
 
 ## 项目结构
 
@@ -130,9 +127,8 @@ cd Android
 ├── tools/          Windows 单文件外壳与 WebP 解码库
 ├── plugin-docs/    插件文档源码（VitePress + Teek）
 ├── website/        官网源文件；wiki/ 由文档构建生成，不提交
+└── Android/        安卓版源码（Kotlin + Compose，android 分支）
 ```
-
-安卓版源码不在 `main`，位于 `android` 分支的 `Android/` 目录。
 
 ## 贡献
 
@@ -150,7 +146,7 @@ cd Android
 
 桌面版、文档站与官网使用 [MIT License](LICENSE)。
 
-安卓版位于 `android` 分支，整体按 [GNU GPLv3](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/LICENSE) 发布，第三方组件与来源见 [Android/NOTICE.md](https://github.com/Damianjiang/TCraft-Launcher/blob/android/Android/NOTICE.md)。
+安卓版位于 `android` 分支，整体按 [GNU GPLv3](Android/LICENSE) 发布，第三方组件与来源见 [Android/NOTICE.md](Android/NOTICE.md)。
 
 ## 法律
 

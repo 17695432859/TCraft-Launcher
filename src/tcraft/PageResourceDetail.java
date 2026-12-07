@@ -688,17 +688,6 @@ public class PageResourceDetail implements Page {
         win.reloadPage();
     }
 
-    private String typeName(String type) {
-        return switch (type) {
-            case "modpack" -> "整合包";
-            case "datapack" -> "数据包";
-            case "resourcepack" -> "资源包";
-            case "shader" -> "光影包";
-            case "world" -> "世界";
-            default -> "Mod";
-        };
-    }
-
     private String subFolder(String type) {
         return switch (type) {
             case "modpack" -> "modpacks";
@@ -712,6 +701,7 @@ public class PageResourceDetail implements Page {
 
     private String instanceLoaderKey(Data.Instance ins) {
         if (ins == null || ins.loader == null || ins.loader.isEmpty() || ins.loader.equals("原版")) return "";
+        if ("LegacyFabric".equalsIgnoreCase(ins.loader)) return "fabric";
         return ins.loader.toLowerCase(java.util.Locale.ROOT);
     }
 
@@ -743,7 +733,7 @@ public class PageResourceDetail implements Page {
 
     private boolean instanceSuitable(Data.Instance ins, ResourceVersion file, List<String> allowed) {
         if ((file.resourceType.equals("mod") || file.resourceType.equals("datapack"))
-                && !versionCompatible(file.gameVersions, ins.version)) {
+                && !versionCompatible(file.gameVersions, InstanceMeta.gameVersion(ins))) {
             return false;
         }
         if (allowed.isEmpty()) return true;
@@ -801,7 +791,7 @@ public class PageResourceDetail implements Page {
 
     private void save(ResourceVersion file) {
         String type = file.resourceType;
-        String desc = typeName(type);
+        String desc = ResourceInfo.typeLabel(type);
         if (type.equals("modpack")) {
             Platform.runLater(() -> {
                 FileChooser chooser = new FileChooser();
@@ -887,11 +877,11 @@ public class PageResourceDetail implements Page {
         StackPane cancel = Ui.button("取消", Ui.BTN_NORMAL, win::closeModal);
         StackPane skip = Ui.button("仅下载原资源", Ui.BTN_NORMAL, () -> {
             win.closeModal();
-            startDownloadTask(typeName(file.resourceType), file, target, new ArrayList<>());
+            startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, new ArrayList<>());
         });
         StackPane ok = Ui.button("一并下载", Ui.BTN_THEME, () -> {
             win.closeModal();
-            startDownloadTask(typeName(file.resourceType), file, target, deps);
+            startDownloadTask(ResourceInfo.typeLabel(file.resourceType), file, target, deps);
         });
         buttons.getChildren().addAll(cancel, skip, ok);
         card.getChildren().addAll(title, body, buttons);
@@ -980,7 +970,8 @@ public class PageResourceDetail implements Page {
                     }
                     if (openAfterDone) openFolderQuiet(installed != null ? installed : target.getParent());
                 });
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                // Errors must not leave the task stuck in RUNNING
                 task.subs.forEach(sub -> {
                     if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
                 });
@@ -993,7 +984,6 @@ public class PageResourceDetail implements Page {
                     task.error = task.stage;
                     Platform.runLater(() -> win.toast("下载失败", task.stage, 3));
                 }
-            } finally {
             }
         });
     }
@@ -1058,10 +1048,10 @@ public class PageResourceDetail implements Page {
             }
             return target;
         } catch (java.io.IOException | RuntimeException e) {
-            deleteTree(target);
+            Io.deleteTree(target);
             throw e;
         } finally {
-            deleteTree(temp);
+            Io.deleteTree(temp);
         }
     }
 
@@ -1126,19 +1116,6 @@ public class PageResourceDetail implements Page {
                     throw new RuntimeException(e);
                 }
             });
-        }
-    }
-
-    private static void deleteTree(Path dir) {
-        if (dir == null || !Files.exists(dir)) return;
-        try (var walk = Files.walk(dir)) {
-            walk.sorted(Comparator.reverseOrder()).forEach(path -> {
-                try {
-                    Files.deleteIfExists(path);
-                } catch (java.io.IOException ignored) {
-                }
-            });
-        } catch (java.io.IOException ignored) {
         }
     }
 
@@ -1247,7 +1224,7 @@ public class PageResourceDetail implements Page {
             for (Data.Instance ins : data.instances) {
                 String modsDir = Paths.get(folderOf(ins), "mods").toAbsolutePath().toString();
                 if (modsDir.equals(absTarget)) {
-                    instanceVanilla = ins.version;
+                    instanceVanilla = InstanceMeta.gameVersion(ins);
                     instanceLoader = instanceLoaderKey(ins);
                     break;
                 }
@@ -1374,35 +1351,7 @@ public class PageResourceDetail implements Page {
     }
 
     private Node iconNode(String url, double size) {
-        String u = url == null ? "" : url.trim();
-        StackPane box = new StackPane();
-        box.setMinSize(size, size);
-        box.setPrefSize(size, size);
-        box.setMaxSize(size, size);
-        box.setBackground(Ui.fill(Theme.halfWhite, 8));
-        if (!u.startsWith("http")) {
-            box.getChildren().add(Ui.image(u.isEmpty() ? "NoIcon.png" : u, size, size, true));
-            return box;
-        }
-        javafx.scene.image.Image cached = RemoteImages.cached(u, size);
-        if (cached != null) {
-            box.getChildren().add(imageView(cached, size));
-            return box;
-        }
-        box.getChildren().add(Ui.image("NoIcon.png", size, size, true));
-        RemoteImages.load(u, size, img -> {
-            if (img != null) box.getChildren().setAll(imageView(img, size));
-        });
-        return box;
-    }
-
-    private static javafx.scene.image.ImageView imageView(javafx.scene.image.Image img, double size) {
-        javafx.scene.image.ImageView iv = new javafx.scene.image.ImageView(img);
-        iv.setFitWidth(size);
-        iv.setFitHeight(size);
-        iv.setPreserveRatio(true);
-        iv.setSmooth(true);
-        return iv;
+        return RemoteImages.imageNode(url, size, 8);
     }
 
     private void openFolderQuiet(Path dir) {

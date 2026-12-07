@@ -287,7 +287,7 @@ public class App extends Application {
                 copy.setText(Lang.t("导出失败"));
             }
         });
-        String crashPath = crash == null ? null : crash.getParent().toString();
+        String crashPath = crash == null || crash.getParent() == null ? null : crash.getParent().toString();
         openDir.setOnAction(e -> {
             if (crashPath != null) {
                 try {

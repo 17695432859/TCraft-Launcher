@@ -621,7 +621,10 @@ public class PageOther implements Page {
                         File[] files = dir.listFiles();
                         if (files == null) continue;
                         for (File f : files) {
-                            if (f.isFile() && f.delete()) removed[0]++;
+                            if (!f.isFile()) continue;
+                            String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+                            if (!n.endsWith(".log") && !n.endsWith(".log.gz") && !n.endsWith(".txt")) continue;
+                            if (f.delete()) removed[0]++;
                         }
                     }
                 }

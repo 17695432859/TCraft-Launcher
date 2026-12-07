@@ -640,14 +640,6 @@ public final class Ui {
         startExclusive(region, "uiBorderAnim", t);
     }
 
-    public static void scale(Node node, double target) {
-        ScaleTransition st = new ScaleTransition(Duration.millis(target < 1 ? 60 : 200), node);
-        st.setToX(target);
-        st.setToY(target);
-        st.setInterpolator(target < 1 ? EASE_OUT_FLUENT_STRONG : EASE_OUT_FLUENT);
-        st.play();
-    }
-
     public static void pressFeedback(Node node, double pressed) {
         node.addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
             if (node.isDisabled()) return;
@@ -1556,22 +1548,6 @@ public final class Ui {
         return Math.max(1, (int) Math.round(ms * speed / 100.0));
     }
 
-    private static javafx.animation.Transition colorTween(javafx.beans.property.ObjectProperty<Color> prop,
-                                                          Color from, Color to, int ms) {
-        javafx.animation.Transition t = new javafx.animation.Transition() {
-            {
-                setCycleDuration(Duration.millis(Math.max(1, ms)));
-            }
-
-            @Override
-            protected void interpolate(double f) {
-                prop.set(from.interpolate(to, f));
-            }
-        };
-        t.play();
-        return t;
-    }
-
     private static javafx.animation.Transition colorTween(Node owner, Object slot,
                                                           javafx.beans.property.ObjectProperty<Color> prop,
                                                           Color from, Color to, int ms) {
@@ -1992,22 +1968,6 @@ public final class Ui {
 
     public static SliderBar sliderBar(double min, double max, double value) {
         return new SliderBar(min, max, value);
-    }
-
-    private static javafx.animation.Transition colorTween(java.util.function.Consumer<Color> setter,
-                                                          Color from, Color to, int ms) {
-        javafx.animation.Transition t = new javafx.animation.Transition() {
-            {
-                setCycleDuration(Duration.millis(Math.max(1, ms)));
-            }
-
-            @Override
-            protected void interpolate(double f) {
-                setter.accept(from.interpolate(to, f));
-            }
-        };
-        t.play();
-        return t;
     }
 
     private static javafx.animation.Transition colorTween(Node owner, Object slot,

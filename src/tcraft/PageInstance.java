@@ -490,7 +490,7 @@ public class PageInstance implements Page {
                         data.save();
                         // recursive delete off the FX thread
                         if (dir != null && !shared) {
-                            Threads.start("TCL-Instance-Delete", () -> deleteTree(dir));
+                            Threads.start("TCL-Instance-Delete", () -> Io.deleteTree(dir));
                         }
                         rebuild();
                         win.toast("实例已删除",
@@ -500,14 +500,39 @@ public class PageInstance implements Page {
         return rows;
     }
 
-    // Another instance in the same game folder still uses this version; keep its files
-    private boolean versionDirShared(Data.Instance ins, java.nio.file.Path dir) {
+    // Another instance in the same game folder still uses this version or inherits it; keep its files
+    static boolean versionDirShared(Data.Instance ins, java.nio.file.Path dir) {
         if (dir == null || ins.version == null) return false;
         java.nio.file.Path base = Isolation.base(ins).toAbsolutePath().normalize();
-        for (Data.Instance other : data.instances) {
+        for (Data.Instance other : Data.get().instances) {
             if (other == ins) continue;
-            if (!base.equals(Isolation.base(other).toAbsolutePath().normalize())) continue;
-            if (ins.version.equals(other.version)) return true;
+            if (!Data.samePath(base, Isolation.base(other))) continue;
+            if (versionReferences(other, ins.version)) return true;
+        }
+        return false;
+    }
+
+    // Follow inheritsFrom because a loader version can depend on a vanilla version directory
+    private static boolean versionReferences(Data.Instance ins, String target) {
+        String current = ins.version == null ? "" : ins.version.trim();
+        java.nio.file.Path versions = Isolation.base(ins).toAbsolutePath().normalize().resolve("versions");
+        for (int depth = 0; depth < 12; depth++) {
+            if (current.isEmpty()) return false;
+            if (current.equals(target)) return true;
+            if (current.startsWith(target + "-")) return true;
+            if (current.contains("/") || current.contains("\\") || current.contains("..")) return false;
+            java.nio.file.Path json = versions.resolve(current).resolve(current + ".json").normalize();
+            if (!json.startsWith(versions)) return true;
+            if (!java.nio.file.Files.isRegularFile(json)) return true;
+            try {
+                var root = Json.obj(Json.parse(java.nio.file.Files.readString(
+                        json, java.nio.charset.StandardCharsets.UTF_8)));
+                String parent = Json.str(root, "inheritsFrom", "").trim();
+                if (parent.isEmpty() || parent.equals(current)) return false;
+                current = parent;
+            } catch (Exception e) {
+                return true;
+            }
         }
         return false;
     }
@@ -648,7 +673,7 @@ public class PageInstance implements Page {
                         throw new java.nio.file.FileAlreadyExistsException(dest.toString());
                     }
                     created = true;
-                    copyDirectory(src, dest);
+                    Io.copyDirectory(src, dest);
                     rewriteVersionJson(dest, ins.version, name);
                     javafx.application.Platform.runLater(() -> {
                         Data.Instance copy = new Data.Instance(name, name, ins.loader, ins.loaderVersion,
@@ -663,68 +688,13 @@ public class PageInstance implements Page {
                         win.toast("实例已复制为", name, 1);
                     });
                 } catch (Exception e) {
-                    if (created) deleteTree(dest);
+                    if (created) Io.deleteTree(dest);
                     javafx.application.Platform.runLater(() -> Errors.error("复制实例失败", e));
                 }
             }, "TCL-InstanceDuplicate");
             worker.setDaemon(true);
             worker.start();
         });
-    }
-
-    private static void deleteTree(java.nio.file.Path dir) {
-        if (dir == null || !java.nio.file.Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
-        if (java.nio.file.Files.isSymbolicLink(dir)) {
-            try {
-                java.nio.file.Files.deleteIfExists(dir);
-            } catch (Exception ignored) {
-            }
-            return;
-        }
-        try {
-            java.nio.file.Files.walkFileTree(dir, new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
-                @Override
-                public java.nio.file.FileVisitResult visitFile(java.nio.file.Path file,
-                        java.nio.file.attribute.BasicFileAttributes attrs) throws java.io.IOException {
-                    java.nio.file.Files.deleteIfExists(file);
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path folder,
-                        java.io.IOException exc) throws java.io.IOException {
-                    if (exc != null) throw exc;
-                    java.nio.file.Files.deleteIfExists(folder);
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-            });
-        } catch (Exception ignored) {
-        }
-    }
-
-    private static int copyDirectory(java.nio.file.Path src, java.nio.file.Path dest) throws Exception {
-        if (!java.nio.file.Files.isDirectory(src)) {
-            throw new java.io.FileNotFoundException("版本目录不存在：" + src);
-        }
-        final int[] count = {0};
-        try (var walk = java.nio.file.Files.walk(src)) {
-            walk.forEach(p -> {
-                try {
-                    if (java.nio.file.Files.isSymbolicLink(p)) return;
-                    java.nio.file.Path target = dest.resolve(src.relativize(p).toString());
-                    if (java.nio.file.Files.isDirectory(p)) {
-                        java.nio.file.Files.createDirectories(target);
-                    } else {
-                        java.nio.file.Files.createDirectories(target.getParent());
-                        java.nio.file.Files.copy(p, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                        count[0]++;
-                    }
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            });
-        }
-        return count[0];
     }
 
     static void rewriteVersionJson(java.nio.file.Path dir, String oldId, String newId) throws Exception {
@@ -741,7 +711,9 @@ public class PageInstance implements Page {
                         .filter(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".json"))
                         .limit(2)
                         .toList();
-                if (candidates.size() != 1) return;
+                if (candidates.size() != 1) {
+                    throw new java.io.IOException(Lang.t("无法确定版本 JSON，复制实例已中止"));
+                }
                 oldJson = candidates.get(0);
             }
         }
@@ -751,9 +723,10 @@ public class PageInstance implements Page {
         }
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("(\"id\"\\s*:\\s*)\"(?:\\\\.|[^\"\\\\])*\"").matcher(text);
-        String updated = m.find()
-                ? m.replaceFirst("$1" + java.util.regex.Matcher.quoteReplacement(Json.quote(newId)))
-                : text;
+        if (!m.find()) {
+            throw new java.io.IOException(Lang.t("版本 JSON 缺少 id，复制实例已中止"));
+        }
+        String updated = m.replaceFirst("$1" + java.util.regex.Matcher.quoteReplacement(Json.quote(newId)));
         java.nio.file.Path newJson = dir.resolve(newId + ".json");
         java.nio.file.Files.writeString(newJson, updated, java.nio.charset.StandardCharsets.UTF_8);
         if (!oldJson.equals(newJson)) java.nio.file.Files.delete(oldJson);
@@ -988,7 +961,9 @@ public class PageInstance implements Page {
                         skipped.get() == 0 ? Lang.t("备份完成") : Lang.tf("备份完成（跳过 %d 个文件）", skipped.get()),
                         out.getName(), skipped.get() == 0 ? 1 : 2));
             } catch (Exception e) {
-                try { java.nio.file.Files.deleteIfExists(partZip); } catch (Exception ignored) { }
+                try { java.nio.file.Files.deleteIfExists(partZip); } catch (Exception ignored) {
+                    // A temp delete failure must not abort the main flow
+                }
                 javafx.application.Platform.runLater(() -> Errors.error("备份实例失败", e));
             }
         }, "TCL-Backup");

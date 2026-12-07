@@ -266,7 +266,7 @@ public class PageInstanceSetup implements Page {
                 Ui.button("复制实例", Ui.BTN_NORMAL, this::copyInstance),
                 Ui.button("删除实例", Ui.BTN_RED, () -> {
                     java.nio.file.Path dir = Isolation.deletableDir(ins);
-                    boolean shared = versionDirShared(ins, dir);
+                    boolean shared = PageInstance.versionDirShared(ins, dir);
                     String extra = dir != null
                             ? shared
                             ? Lang.t("\n该版本目录仍被其他实例使用，只删除实例配置，不删除磁盘文件。")
@@ -285,7 +285,7 @@ public class PageInstanceSetup implements Page {
                                 data.save();
                                 // recursive delete must not block FX thread
                                 if (dir != null && !shared) Threads.start("TCL-Instance-Delete", () -> {
-                                    Exception err = deleteTreeChecked(dir);
+                                    Exception err = Io.deleteTreeChecked(dir);
                                     if (err != null) javafx.application.Platform.runLater(() -> win.toast(
                                             "目录清理失败", err.getMessage() == null ? dir.toString() : err.getMessage(), 2));
                                 });
@@ -950,6 +950,16 @@ public class PageInstanceSetup implements Page {
 
     private void buildSettings(VBox page) {
         header(page, "版本设置", "仅作用于当前实例的启动选项，每个实例各自保存。");
+        buildBasicSettings(page);
+        buildJavaSettings(page);
+        HBox actions = new HBox(10);
+        actions.getChildren().addAll(
+                Ui.button("重置本页设置", Ui.BTN_NORMAL, this::resetSettings),
+                Ui.button("打开版本文件", Ui.BTN_NORMAL, () -> openFolder(baseRoot().resolve("versions").toString())));
+        page.getChildren().add(actions);
+    }
+
+    private void buildBasicSettings(VBox page) {
         Data.Instance current = data.instance();
         Ui.Card basic = addCard(page, "基础设置");
         Label isolationHint = Ui.label(current == null ? "" : Isolation.describe(current), 11.5, Theme.gray3);
@@ -1072,7 +1082,9 @@ public class PageInstanceSetup implements Page {
         winH.textProperty().addListener((o, a, b) -> data.setInstance("WindowHeight", b));
         basic.add(Ui.settingRow("窗口大小", winCombo));
         basic.add(sizeRow);
+    }
 
+    private void buildJavaSettings(VBox page) {
         Ui.Card java = addCard(page, "Java 与高级");
         java.util.List<Data.JavaRuntime> runtimes;
         if (data.hasJavaScanCache()) {
@@ -1168,13 +1180,9 @@ public class PageInstanceSetup implements Page {
         disableModUpdate.setSelected(data.getInstanceBool("DisableModUpdate", false));
         disableModUpdate.setOnAction(() -> data.setInstance("DisableModUpdate", disableModUpdate.isSelected()));
         java.add(disableModUpdate);
-
-        HBox actions = new HBox(10);
-        actions.getChildren().addAll(
-                Ui.button("重置本页设置", Ui.BTN_NORMAL, this::resetSettings),
-                Ui.button("打开版本文件", Ui.BTN_NORMAL, () -> openFolder(baseRoot().resolve("versions").toString())));
-        page.getChildren().add(actions);
     }
+
+
 
     private static long physicalRamMb() {
         try {
@@ -1188,6 +1196,8 @@ public class PageInstanceSetup implements Page {
     }
 
     private static final java.util.concurrent.atomic.AtomicBoolean UPDATING =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private static final java.util.concurrent.atomic.AtomicBoolean EXPORTING =
             new java.util.concurrent.atomic.AtomicBoolean();
 
     private static final class UpdateItem {
@@ -1249,7 +1259,7 @@ public class PageInstanceSetup implements Page {
                 UpdateScan scan;
                 try {
                     scan = findUpdates(beta.isSelected());
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     scan = new UpdateScan();
                     scan.failed = 1;
                 }
@@ -1285,12 +1295,15 @@ public class PageInstanceSetup implements Page {
     private UpdateScan findUpdates(boolean includeBeta) {
         UpdateScan out = new UpdateScan();
         Data.Instance ins = data.instance();
-        String version = ins == null || ins.version == null ? "" : ins.version;
+        String version = ins == null ? "" : InstanceMeta.gameVersion(ins);
         String loader = ins == null || ins.loader == null ? "" : ins.loader.toLowerCase(java.util.Locale.ROOT);
+        if ("legacyfabric".equals(loader)) loader = "fabric";
         List<Path> files = new ArrayList<>();
-        files.addAll(listFiles(instanceRoot().resolve("mods"), ".jar"));
-        files.addAll(listFiles(instanceRoot().resolve("resourcepacks"), ".zip"));
-        files.addAll(listFiles(instanceRoot().resolve("shaderpacks"), ".zip"));
+        // Capture the root once; the user may switch instances while the scan runs
+        Path root = instanceRoot();
+        files.addAll(listFiles(root.resolve("mods"), ".jar"));
+        files.addAll(listFiles(root.resolve("resourcepacks"), ".zip"));
+        files.addAll(listFiles(root.resolve("shaderpacks"), ".zip"));
         int limit = Math.min(files.size(), 120);
         for (int i = 0; i < limit; i++) {
             Path file = files.get(i);
@@ -1430,7 +1443,6 @@ public class PageInstanceSetup implements Page {
                     }
                     String newName = item.latest.fileName == null ? "" : item.latest.fileName.replace("~", "-");
                     Path target = newName.isEmpty() ? source : dir.resolve(newName).normalize();
-                    Path backup = null;
                     boolean existed = Files.exists(target);
                     try {
                         if (newName.isEmpty()) throw new java.io.IOException(Lang.t("更新文件名无效"));
@@ -1438,31 +1450,20 @@ public class PageInstanceSetup implements Page {
                         if (existed && !target.equals(source)) {
                             throw new java.io.IOException(Lang.t("目标文件已存在：") + target.getFileName());
                         }
-                        if (target.equals(source)) {
-                            backup = dir.resolve(source.getFileName() + ".tcl-old");
-                            Files.move(source, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                        }
                         Modrinth.downloadUrl(task, item.latest.downloadUrls.get(0), target, item.latest.hash);
                         remapPackOptions(dir, source.getFileName().toString(), target.getFileName().toString());
                         sub.state = Tasks.State.DONE;
                         sub.progress = 1;
-                        Path recycle = backup != null ? backup : source;
-                        if (Files.exists(recycle)) Shell.deleteToRecycleBin(recycle.toString());
+                        // Fetch writes a .part file and only replaces the target on success
+                        if (!target.equals(source) && Files.exists(source)) {
+                            Shell.deleteToRecycleBin(source.toString());
+                        }
                         done++;
                         task.progress = (i + 1) / (double) items.size();
                     } catch (Exception e) {
                         failed++;
                         sub.state = Tasks.State.FAILED;
-                        if (backup != null) {
-                            try {
-                                Files.deleteIfExists(target);
-                            } catch (Exception ignored) {
-                            }
-                            try {
-                                Files.move(backup, source, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                            } catch (Exception ignored) {
-                            }
-                        } else if (!existed) {
+                        if (!existed) {
                             try {
                                 Files.deleteIfExists(target);
                             } catch (Exception ignored) {
@@ -1485,6 +1486,14 @@ public class PageInstanceSetup implements Page {
                     win.toast(fFailed == 0 ? "更新完成" : "部分更新失败",
                             Lang.tf("成功 %d 项，失败 %d 项", fDone, fFailed), fFailed == 0 ? 1 : 2);
                 });
+            } catch (Throwable e) {
+                task.subs.forEach(sub -> {
+                    if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
+                });
+                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
+                task.error = e.getMessage() == null ? "更新失败" : e.getMessage();
+                javafx.application.Platform.runLater(() ->
+                        win.toast(task.canceled ? "已取消更新" : "更新失败", task.error, 3));
             } finally {
                 UPDATING.set(false);
             }
@@ -1876,7 +1885,7 @@ public class PageInstanceSetup implements Page {
                                 + "\n\n是否更新？旧文件将移入回收站。",
                         display, latest.title(false), latest.fileName),
                         () -> applyModUpdate(mod, latest), true));
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 javafx.application.Platform.runLater(() ->
                         win.toast("检查更新失败", e.getMessage() == null ? "网络错误" : e.getMessage(), 3));
             }
@@ -2067,33 +2076,28 @@ public class PageInstanceSetup implements Page {
     }
 
     private List<Path> listPacks(Path dir) {
-        List<Path> out = new ArrayList<>();
-        try {
-            if (Files.isDirectory(dir)) {
-                try (var stream = Files.list(dir)) {
-                    stream.limit(10000).forEach(p -> {
-                        String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-                        if (Files.isDirectory(p) || n.endsWith(".zip") || n.endsWith(".zip.disabled")) out.add(p);
-                    });
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        out.sort(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT)));
-        return out;
+        return listDir(dir, p -> {
+            String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+            return Files.isDirectory(p) || n.endsWith(".zip") || n.endsWith(".zip.disabled");
+        });
     }
 
     private List<Path> listModFiles(Path dir) {
+        return listDir(dir, p -> {
+            if (!Files.isRegularFile(p)) return false;
+            String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+            return n.endsWith(".jar") || n.endsWith(".jar.disabled")
+                    || n.endsWith(".zip") || n.endsWith(".zip.disabled")
+                    || n.endsWith(".litemod") || n.endsWith(".litemod.disabled");
+        });
+    }
+
+    private List<Path> listDir(Path dir, java.util.function.Predicate<Path> filter) {
         List<Path> out = new ArrayList<>();
         try {
             if (Files.isDirectory(dir)) {
                 try (var stream = Files.list(dir)) {
-                    stream.filter(Files::isRegularFile).filter(p -> {
-                        String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-                        return n.endsWith(".jar") || n.endsWith(".jar.disabled")
-                                || n.endsWith(".zip") || n.endsWith(".zip.disabled")
-                                || n.endsWith(".litemod") || n.endsWith(".litemod.disabled");
-                    }).limit(10000).forEach(out::add);
+                    stream.filter(filter).limit(10000).forEach(out::add);
                 }
             }
         } catch (Exception ignored) {
@@ -2311,7 +2315,7 @@ public class PageInstanceSetup implements Page {
         Dialogs.confirm(win, "删除存档", Lang.tf("确定要删除存档 %s 吗？\n该世界将永久丢失，无法恢复。", save.getFileName()), () -> {
             Threads.start("TCL-SaveDelete", () -> {
                 String error = null;
-                Exception ex = deleteTreeChecked(save);
+                Exception ex = Io.deleteTreeChecked(save);
                 if (ex != null) error = ex.getMessage();
                 final String fError = error;
                 javafx.application.Platform.runLater(() -> {
@@ -2327,21 +2331,12 @@ public class PageInstanceSetup implements Page {
     }
 
     private List<Path> listFiles(Path dir, String... suffixes) {
-        List<Path> out = new ArrayList<>();
-        try {
-            if (Files.isDirectory(dir)) {
-                try (var stream = Files.list(dir)) {
-                    stream.filter(Files::isRegularFile).filter(p -> {
-                        String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
-                        for (String s : suffixes) if (n.endsWith(s)) return true;
-                        return false;
-                    }).limit(10000).forEach(out::add);
-                    out.sort(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(java.util.Locale.ROOT)));
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
+        return listDir(dir, p -> {
+            if (!Files.isRegularFile(p)) return false;
+            String n = p.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+            for (String s : suffixes) if (n.endsWith(s)) return true;
+            return false;
+        });
     }
 
     private void togglePack(Path file, boolean disabled, String folder) {
@@ -2671,12 +2666,7 @@ public class PageInstanceSetup implements Page {
                         }
                     }
                 }
-                try {
-                    Files.move(part, finalTarget, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                    Files.move(part, finalTarget, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
+                Io.moveAtomic(part, finalTarget);
                 javafx.application.Platform.runLater(() -> {
                     win.openSetup("saves");
                     win.toast("备份完成", finalTarget.getFileName().toString(), 1);
@@ -3858,6 +3848,17 @@ public class PageInstanceSetup implements Page {
         jijExportAll.setVisible(true);
     }
 
+    private static Path jijTarget(Path folder, String entryName) throws java.io.IOException {
+        Path base = folder.toAbsolutePath().normalize();
+        String leaf = entryName.substring(entryName.lastIndexOf('/') + 1).replace('\\', '/');
+        Path target = base.resolve(leaf).normalize();
+        if (leaf.isEmpty() || !target.startsWith(base) || target.equals(base)) {
+            throw new java.io.IOException("内嵌依赖文件名不合法");
+        }
+        Files.createDirectories(base);
+        return target;
+    }
+
     private void jijExportEntry(Path modPath, String entryName) {
         Threads.start("TCL-JiJ-Export", () -> {
             String error = null;
@@ -3872,13 +3873,7 @@ public class PageInstanceSetup implements Page {
                         if (!e.getName().equals(entryName)) continue;
                         found = true;
                         if (e.getSize() > JIJ_EXPORT_ENTRY_MAX) throw new java.io.IOException("内嵌依赖过大");
-                        Path base = folder.toAbsolutePath().normalize();
-                        String leaf = entryName.substring(entryName.lastIndexOf('/') + 1).replace('\\', '/');
-                        Path target = base.resolve(leaf).normalize();
-                        if (leaf.isEmpty() || !target.startsWith(base) || target.equals(base)) {
-                            throw new java.io.IOException("内嵌依赖文件名不合法");
-                        }
-                        Files.createDirectories(base);
+                        Path target = jijTarget(folder, entryName);
                         try (java.io.OutputStream out = Files.newOutputStream(target,
                                 java.nio.file.StandardOpenOption.CREATE_NEW)) {
                             total += Io.copy(zip, out, JIJ_EXPORT_TOTAL_MAX - total);
@@ -3924,12 +3919,7 @@ public class PageInstanceSetup implements Page {
                         if (++scanned > 4096) throw new java.io.IOException("Mod 内条目过多");
                         if (!e.getName().startsWith("META-INF/jars/") || !e.getName().endsWith(".jar")) continue;
                         if (e.getSize() > JIJ_EXPORT_ENTRY_MAX) throw new java.io.IOException("内嵌依赖过大");
-                        Path base = folder.toAbsolutePath().normalize();
-                        String leaf = e.getName().substring(e.getName().lastIndexOf('/') + 1).replace('\\', '/');
-                        Path target = base.resolve(leaf).normalize();
-                        if (leaf.isEmpty() || !target.startsWith(base) || target.equals(base)) {
-                            throw new java.io.IOException("内嵌依赖文件名不合法");
-                        }
+                        Path target = jijTarget(folder, e.getName());
                         try (java.io.OutputStream out = Files.newOutputStream(target,
                                 java.nio.file.StandardOpenOption.CREATE_NEW)) {
                             total += Io.copy(zip, out, JIJ_EXPORT_TOTAL_MAX - total);
@@ -4057,61 +4047,12 @@ public class PageInstanceSetup implements Page {
                     win.openPage("instance", true);
                 });
             } catch (Exception e) {
-                if (created) deleteTree(newFolder);
+                if (created) Io.deleteTree(newFolder);
                 task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
                 task.stage = e.getMessage() == null ? "复制失败" : e.getMessage();
                 javafx.application.Platform.runLater(() -> win.toast("复制失败", task.stage, 3));
             }
         });
-    }
-
-    private static void deleteTree(Path dir) {
-        deleteTreeChecked(dir);
-    }
-
-    // Another instance in the same game folder still uses this version; keep its files
-    private boolean versionDirShared(Data.Instance ins, Path dir) {
-        if (dir == null || ins.version == null) return false;
-        Path base = Isolation.base(ins).toAbsolutePath().normalize();
-        for (Data.Instance other : data.instances) {
-            if (other == ins) continue;
-            if (!base.equals(Isolation.base(other).toAbsolutePath().normalize())) continue;
-            if (ins.version.equals(other.version)) return true;
-        }
-        return false;
-    }
-
-    private static Exception deleteTreeChecked(Path dir) {
-        if (dir == null || !Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null;
-        if (Files.isSymbolicLink(dir)) {
-            try {
-                Files.deleteIfExists(dir);
-                return null;
-            } catch (Exception e) {
-                return e;
-            }
-        }
-        try {
-            Files.walkFileTree(dir, new java.nio.file.SimpleFileVisitor<Path>() {
-                @Override
-                public java.nio.file.FileVisitResult visitFile(Path file,
-                        java.nio.file.attribute.BasicFileAttributes attrs) throws java.io.IOException {
-                    Files.deleteIfExists(file);
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public java.nio.file.FileVisitResult postVisitDirectory(Path folder, java.io.IOException exc)
-                        throws java.io.IOException {
-                    if (exc != null) throw exc;
-                    Files.deleteIfExists(folder);
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-            });
-            return null;
-        } catch (Exception e) {
-            return e;
-        }
     }
 
     private record ExportOption(String key, String title, String rules, String showRules,
@@ -4259,12 +4200,24 @@ public class PageInstanceSetup implements Page {
     }
 
     private boolean hasModLoader(Data.Instance ins) {
-        String v = ins.version.toLowerCase(java.util.Locale.ROOT);
-        return v.contains("-forge") || v.contains("-fabric") || v.contains("-neoforge") || v.contains("-quilt");
+        String loader = ins.loader == null ? "" : ins.loader;
+        if ("Forge".equals(loader) || "NeoForge".equals(loader) || "Fabric".equals(loader)
+                || "Quilt".equals(loader) || "LegacyFabric".equals(loader)) {
+            return true;
+        }
+        String v = versionJsonBase(ins).toLowerCase(java.util.Locale.ROOT);
+        String raw = ins.version == null ? "" : ins.version.toLowerCase(java.util.Locale.ROOT);
+        return raw.contains("-forge") || raw.contains("-fabric") || raw.contains("fabric-loader-")
+                || raw.contains("-neoforge") || raw.contains("-quilt") || raw.contains("quilt-loader-")
+                || v.contains("-forge") || v.contains("fabric-loader-") || v.contains("-neoforge")
+                || v.contains("quilt-loader-");
     }
 
     private boolean hasOptiFine(Data.Instance ins) {
-        return ins.version.toLowerCase(java.util.Locale.ROOT).contains("optifine");
+        if ("OptiFine".equals(ins.loader)) return true;
+        String raw = ins.version == null ? "" : ins.version.toLowerCase(java.util.Locale.ROOT);
+        return raw.contains("optifine")
+                || versionJsonBase(ins).toLowerCase(java.util.Locale.ROOT).contains("optifine");
     }
 
     private static String globToRegex(String pattern) {
@@ -4303,10 +4256,6 @@ public class PageInstanceSetup implements Page {
         startExport(nameField, versionField, exportRulesOverride != null ? exportRulesOverride : null, false);
     }
 
-    private void startExport(TextField nameField, TextField versionField, java.util.List<String> ruleOverride) {
-        startExport(nameField, versionField, ruleOverride, false);
-    }
-
     private void startExport(TextField nameField, TextField versionField, java.util.List<String> ruleOverride, boolean startExportBypass) {
         Data.Instance ins = data.instance();
         if (ins == null) return;
@@ -4316,6 +4265,265 @@ public class PageInstanceSetup implements Page {
                 ? "1.0.0" : versionField.getText().trim();
         Path game = instanceRoot();
 
+        final java.util.List<String> effRules = buildExportRules(ruleOverride);
+
+        java.io.File target = chooseExportTarget(nameField, versionField, packName, packVersion,
+                ruleOverride, startExportBypass);
+        if (target == null) return;
+
+        if (!EXPORTING.compareAndSet(false, true)) {
+            win.toast("已有导出任务", "请等待当前导出结束", 2);
+            return;
+        }
+        Tasks.Task task = new Tasks.Task("导出整合包：" + packName);
+        task.subs.add(new Tasks.SubTask("复制导出内容"));
+        task.subs.add(new Tasks.SubTask("联网查询文件信息"));
+        task.subs.add(new Tasks.SubTask("生成压缩包"));
+        Tasks.INSTANCE.add(task);
+        win.toast("开始导出", packName, 0);
+
+        final String fPackName = packName;
+        final String fPackVersion = packVersion;
+        final java.io.File fTarget = target;
+        task.pendingText = "打开所在文件夹";
+        Path targetParent = fTarget.toPath().toAbsolutePath().getParent();
+        task.pendingAction = () -> {
+            if (targetParent != null) Shell.openFolder(targetParent.toString());
+        };
+        Threads.start("TCL-Export", () -> {
+            Path cache = null;
+            final Path partialZip = fTarget.toPath().resolveSibling(fTarget.getName() + "."
+                    + java.util.UUID.randomUUID().toString().substring(0, 8) + ".part");
+            try {
+                cache = Files.createTempDirectory("tcl-export-");
+                Path overrides = cache.resolve("modpack").resolve("overrides");
+                Files.createDirectories(overrides);
+                java.util.List<Path> hostedCandidates = copyExportPayload(game, overrides, effRules, task);
+
+                java.util.Map<Path, String> downloadUrls = resolveHostedDownloads(hostedCandidates, task);
+
+                Path payloadRoot = cache.resolve("modpack");
+                copyExtraFiles(payloadRoot);
+                if (exportIncludeLauncher) packLauncherFiles(payloadRoot);
+                if (exportIncludeLauncherCustom) packLauncherCustom(payloadRoot);
+
+                task.subs.get(2).state = Tasks.State.RUNNING;
+                writeExportManifest(cache, overrides, downloadUrls, fPackName, fPackVersion, ins, effRules);
+
+                Path packRoot = cache.resolve("modpack");
+                writeExportArchive(packRoot, partialZip, fTarget.toPath(), task);
+                task.subs.get(2).state = Tasks.State.DONE;
+                task.state = Tasks.State.DONE;
+                task.progress = 1;
+                javafx.application.Platform.runLater(() -> {
+                    win.toast("导出完成", fTarget.getName(), 1);
+                    if (targetParent != null) Shell.openFolder(targetParent.toString());
+                });
+            } catch (Throwable e) {
+                try { Files.deleteIfExists(partialZip); } catch (Exception ignored) {
+                    // A temp delete failure must not affect the generated archive
+                }
+                task.subs.forEach(sub -> {
+                    if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
+                });
+                task.error = e.getMessage() == null ? "未知错误" : e.getMessage();
+                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
+                javafx.application.Platform.runLater(() ->
+                        win.toast(task.canceled ? "导出已取消" : "导出失败", task.error, 3));
+            } finally {
+                EXPORTING.set(false);
+                if (cache != null) Io.deleteTree(cache);
+            }
+        });
+    }
+
+    private void writeExportManifest(Path cache, Path overrides, java.util.Map<Path, String> downloadUrls,
+                                     String packName, String packVersion, Data.Instance ins,
+                                     java.util.List<String> effRules) throws Exception {
+        if (exportModrinth) {
+            StringBuilder filesJson = new StringBuilder("[");
+            boolean first = true;
+            for (Map.Entry<Path, String> e : downloadUrls.entrySet()) {
+                Path file = e.getKey();
+                if (!first) filesJson.append(",");
+                first = false;
+                String relative = overrides.relativize(file).toString().replace('\\', '/');
+                filesJson.append("{\"path\":").append(Json.quote(relative))
+                        .append(",\"hashes\":{\"sha1\":").append(Json.quote(sha1Hex(file)))
+                        .append(",\"sha512\":").append(Json.quote(sha512Hex(file)))
+                        .append("},\"env\":{\"client\":\"required\",\"server\":\"required\"},\"downloads\":[")
+                        .append(Json.quote(e.getValue()))
+                        .append("],\"fileSize\":").append(Files.size(file)).append("}");
+                Files.deleteIfExists(file);
+            }
+            filesJson.append("]");
+            StringBuilder deps = new StringBuilder("{\"minecraft\":").append(Json.quote(vanillaName(ins)));
+            String loaderName = ins.loader == null ? "" : ins.loader;
+            String loaderVersionText = ((ins.version == null ? "" : ins.version) + " "
+                    + versionJsonBase(ins)).toLowerCase(java.util.Locale.ROOT);
+            if (loaderName.isEmpty() || "原版".equals(loaderName)) {
+                if (loaderVersionText.contains("-neoforge")) loaderName = "NeoForge";
+                else if (loaderVersionText.contains("-forge")) loaderName = "Forge";
+                else if (loaderVersionText.contains("quilt-loader-")) loaderName = "Quilt";
+                else if (loaderVersionText.contains("fabric-loader-")) loaderName = "Fabric";
+            }
+            String loaderVer = loaderVersion(ins);
+            if (loaderVer != null && !loaderVer.isBlank()) {
+                if ("Forge".equals(loaderName)) deps.append(",\"forge\":").append(Json.quote(loaderVer));
+                else if ("NeoForge".equals(loaderName)) deps.append(",\"neoforge\":").append(Json.quote(loaderVer));
+                else if ("Quilt".equals(loaderName)) deps.append(",\"quilt-loader\":").append(Json.quote(loaderVer));
+                else if ("Fabric".equals(loaderName) || "LegacyFabric".equals(loaderName)) {
+                    deps.append(",\"fabric-loader\":").append(Json.quote(loaderVer));
+                }
+            }
+            deps.append("}");
+            String index = new StringBuilder("{\"game\":\"minecraft\",\"formatVersion\":1,\"versionId\":")
+                    .append(Json.quote(packVersion))
+                    .append(",\"name\":").append(Json.quote(packName))
+                    .append(",\"files\":").append(filesJson)
+                    .append(",\"dependencies\":").append(deps)
+                    .append("}").toString();
+            Files.writeString(cache.resolve("modpack").resolve("modrinth.index.json"), index, StandardCharsets.UTF_8);
+        } else {
+            StringBuilder conf = new StringBuilder();
+            for (String r : effRules) conf.append(r).append(System.lineSeparator());
+            Files.writeString(cache.resolve("modpack").resolve("TCraft-Export-Config.txt"), conf.toString(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private java.util.Map<Path, String> resolveHostedDownloads(java.util.List<Path> hostedCandidates,
+                                                               Tasks.Task task) throws Exception {
+        task.subs.get(1).state = Tasks.State.RUNNING;
+        java.util.Map<Path, String> downloadUrls = new java.util.LinkedHashMap<>();
+        if (exportDontCheckHosted) {
+            data.launchLog("导出：已选择直接打包资源文件，跳过联网托管查询");
+        } else if (!hostedCandidates.isEmpty()) {
+            try {
+                StringBuilder hashes = new StringBuilder("[");
+                java.util.Map<String, Path> byHash = new java.util.LinkedHashMap<>();
+                boolean first = true;
+                for (Path file : hostedCandidates) {
+                    String sha1 = sha1Hex(file);
+                    byHash.put(sha1, file);
+                    if (!first) hashes.append(",");
+                    first = false;
+                    hashes.append("\"").append(sha1).append("\"");
+                }
+                hashes.append("]");
+                String body = "{\"hashes\": " + hashes + ", \"algorithm\": \"sha1\"}";
+                java.util.Map<String, Object> root = Json.obj(Json.parse(Modrinth.post(
+                        "https://api.modrinth.com/v2/version_files", body)));
+                for (Map.Entry<String, Path> e : byHash.entrySet()) {
+                    Map<String, Object> hit = Json.obj(root.get(e.getKey()));
+                    if (hit.isEmpty()) continue;
+                    String confirmed = Json.str(Json.obj(hit.get("hashes")), "sha1", "");
+                    if (!confirmed.equalsIgnoreCase(e.getKey())) continue;
+                    List<Object> files = Json.arr(hit.get("files"));
+                    if (files.isEmpty()) continue;
+                    String url = Json.str(Json.obj(files.get(0)), "url", "");
+                    if (!url.isEmpty()) downloadUrls.put(e.getValue(), url);
+                }
+            } catch (Exception e) {
+                // release waiters on cancel as well
+                final Exception fe = e;
+                final boolean[] proceed = {false};
+                CountDownLatch latch = new CountDownLatch(1);
+                javafx.application.Platform.runLater(() -> {
+                    Dialogs.confirm(win, "部分文件信息获取失败",
+                            Lang.tf("联网获取部分文件信息失败（%s），是否继续导出？\n\n"
+                                    + "若继续，无法获取信息的文件将被直接打包。由于二次分发可能违反使用协议，请尽量不要公开发布导出的整合包！",
+                                    fe.getMessage()),
+                            () -> {
+                                proceed[0] = true;
+                                latch.countDown();
+                            },
+                            false, latch::countDown);
+                });
+                boolean confirmed;
+                try {
+                    confirmed = latch.await(5, java.util.concurrent.TimeUnit.MINUTES);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    confirmed = false;
+                }
+                if (!confirmed) javafx.application.Platform.runLater(win::closeModal);
+                if (!proceed[0]) throw new Exception("导出已取消");
+            }
+        }
+        task.subs.get(1).state = Tasks.State.DONE;
+        return downloadUrls;
+    }
+
+    private java.util.List<Path> copyExportPayload(Path game, Path overrides, java.util.List<String> effRules,
+                                                  Tasks.Task task) throws java.io.IOException {
+        task.subs.get(0).state = Tasks.State.RUNNING;
+        java.util.List<Path> hostedCandidates = new ArrayList<>();
+        final int[] copied = {0};
+        final int[] failedCopies = {0};
+        try (var walk = Files.walk(game, 20)) {
+            // Skip symlinks so an export cannot copy content from outside the instance
+            walk.filter(p -> Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)).forEach(file -> {
+                if (task.canceled) throw new java.io.UncheckedIOException(new java.io.IOException("导出已取消"));
+                String relative = game.relativize(file).toString().replace('\\', '/');
+                for (String skip : new String[]{"assets/", "versions/", "libraries/",
+                        "structureCacheV1/", ".fabric/", ".git/", "avatar-cache/", "cosmetic-cache/"}) {
+                    if (relative.startsWith(skip)) return;
+                }
+                if (!matchesRules(effRules, relative)) return;
+                try {
+                    Path dest = overrides.resolve(relative);
+                    Files.createDirectories(dest.getParent());
+                    Files.copy(file, dest, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    copied[0]++;
+                    task.remainingFiles = copied[0];
+                    String lower = relative.toLowerCase(java.util.Locale.ROOT);
+                    boolean hostedFolder = lower.contains("mods") || lower.contains("packs")
+                            || lower.contains("openloader") || lower.contains("resource");
+                    if (!exportIncludeLauncher && hostedFolder
+                            && (lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".jar")
+                            || lower.endsWith(".disabled") || lower.endsWith(".old"))) {
+                        hostedCandidates.add(dest);
+                    }
+                } catch (Exception ex) {
+                    failedCopies[0]++;
+                    data.log("导出时复制失败：" + relative + " " + Log.describe(ex));
+                }
+            });
+        }
+        if (failedCopies[0] > 0) {
+            throw new java.io.IOException(Lang.tf("有 %d 个文件复制失败，导出已中止", failedCopies[0]));
+        }
+        task.subs.get(0).state = Tasks.State.DONE;
+        return hostedCandidates;
+    }
+
+    private void writeExportArchive(Path packRoot, Path partialZip, Path target, Tasks.Task task) throws java.io.IOException {
+        java.util.concurrent.atomic.AtomicInteger zipFailures = new java.util.concurrent.atomic.AtomicInteger();
+        task.threads = 1;
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(partialZip))) {
+            try (var walk = Files.walk(packRoot)) {
+                // Keep symlinked content out of the exported archive
+                walk.filter(p -> Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)).forEach(file -> {
+                    try {
+                        String entryName = packRoot.relativize(file).toString().replace('\\', '/');
+                        zip.putNextEntry(new ZipEntry(entryName));
+                        Files.copy(file, zip);
+                        zip.closeEntry();
+                    } catch (Exception ex) {
+                        zipFailures.incrementAndGet();
+                        data.log("打包文件失败：" + file + " " + Log.describe(ex));
+                    }
+                });
+            }
+        }
+        if (zipFailures.get() > 0) {
+            Files.deleteIfExists(partialZip);
+            throw new java.io.IOException(Lang.tf("有 %d 个文件打包失败，导出已中止", zipFailures.get()));
+        }
+        Io.moveAtomic(partialZip, target);
+    }
+
+    private java.util.List<String> buildExportRules(java.util.List<String> ruleOverride) {
         java.util.List<String> rules = new ArrayList<>();
         rules.add("");
         rules.add("# 修改下方的规则以控制需要导出的内容。");
@@ -4338,15 +4546,16 @@ public class PageInstanceSetup implements Page {
             rules.add("");
         }
         for (String ex : EXPORT_EXCLUDES) rules.add(ex);
-        // 2 参重载防无限递归
-        if (ruleOverride != null) {
-            rules = new ArrayList<>(ruleOverride);
-        }
-        final java.util.List<String> effRules = rules;
+        // two-arg overload prevents infinite recursion
+        if (ruleOverride != null) return new ArrayList<>(ruleOverride);
+        return rules;
+    }
 
+    private java.io.File chooseExportTarget(TextField nameField, TextField versionField, String packName,
+                                           String packVersion, java.util.List<String> ruleOverride,
+                                           boolean startExportBypass) {
         java.io.File target = null;
-        boolean bypassConfiguredPath = startExportBypass;
-        if (!bypassConfiguredPath && exportConfiguredPackPath != null
+        if (!startExportBypass && exportConfiguredPackPath != null
                 && !exportConfiguredPackPath.endsWith("/") && !exportConfiguredPackPath.endsWith("\\")) {
             try {
                 Path parent = Paths.get(exportConfiguredPackPath).getParent();
@@ -4356,248 +4565,68 @@ public class PageInstanceSetup implements Page {
                 String msg = Lang.t("指定的路径：") + exportConfiguredPackPath + "\n\n" + ex.getMessage();
                 Dialogs.confirm(win, "无法使用配置文件中指定的导出路径", msg + Lang.t("\n\n仍要手动选择导出位置吗？"),
                         () -> startExport(nameField, versionField, ruleOverride, true));
-                return;
+                return null;
             }
         }
-        if (target == null) {
-            FileChooser chooser = new FileChooser();
-            chooser.setTitle(Lang.t("选择导出位置"));
-            chooser.setInitialFileName(packName + " " + packVersion);
-            if (exportModrinth) {
-                chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Modrinth 整合包文件"), "*.mrpack"));
-            }
-            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("压缩文件"), "*.zip"));
-            target = chooser.showSaveDialog(win.stage);
-            if (target == null) return;
+        if (target != null) return target;
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(Lang.t("选择导出位置"));
+        chooser.setInitialFileName(packName + " " + packVersion);
+        if (exportModrinth) {
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("Modrinth 整合包文件"), "*.mrpack"));
         }
-
-        Tasks.Task task = new Tasks.Task("导出整合包：" + packName);
-        task.subs.add(new Tasks.SubTask("复制导出内容"));
-        task.subs.add(new Tasks.SubTask("联网查询文件信息"));
-        task.subs.add(new Tasks.SubTask("生成压缩包"));
-        Tasks.INSTANCE.add(task);
-        win.toast("开始导出", packName, 0);
-
-        final String fPackName = packName;
-        final String fPackVersion = packVersion;
-        final java.io.File fTarget = target;
-        task.pendingText = "打开所在文件夹";
-        task.pendingAction = () -> Shell.openFolder(fTarget.getParent());
-        Threads.start("TCL-Export", () -> {
-            Path cache = null;
-            final Path partialZip = fTarget.toPath().resolveSibling(fTarget.getName() + ".part");
-            try {
-                cache = Files.createTempDirectory("tcl-export-");
-                Path overrides = cache.resolve("modpack").resolve("overrides");
-                Files.createDirectories(overrides);
-                task.subs.get(0).state = Tasks.State.RUNNING;
-
-                java.util.List<Path> hostedCandidates = new ArrayList<>();
-                final int[] copied = {0};
-                final int[] failedCopies = {0};
-                try (var walk = Files.walk(game, 20)) {
-                    walk.filter(Files::isRegularFile).forEach(file -> {
-                        if (task.canceled) throw new java.io.UncheckedIOException(new java.io.IOException("导出已取消"));
-                        String relative = game.relativize(file).toString().replace('\\', '/');
-                        for (String skip : new String[]{"assets/", "versions/", "libraries/",
-                                "structureCacheV1/", ".fabric/", ".git/", "avatar-cache/", "cosmetic-cache/"}) {
-                            if (relative.startsWith(skip)) return;
-                        }
-                        if (!matchesRules(effRules, relative)) return;
-                        try {
-                            Path dest = overrides.resolve(relative);
-                            Files.createDirectories(dest.getParent());
-                            Files.copy(file, dest, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                            copied[0]++;
-                            task.remainingFiles = copied[0];
-                            String lower = relative.toLowerCase(java.util.Locale.ROOT);
-                            boolean hostedFolder = lower.contains("mods") || lower.contains("packs")
-                                    || lower.contains("openloader") || lower.contains("resource");
-                            if (!exportIncludeLauncher && hostedFolder
-                                    && (lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".jar")
-                                    || lower.endsWith(".disabled") || lower.endsWith(".old"))) {
-                                hostedCandidates.add(dest);
-                            }
-                        } catch (Exception ex) {
-                            failedCopies[0]++;
-                            data.log("导出时复制失败：" + relative + " " + Log.describe(ex));
-                        }
-                    });
-                }
-                if (failedCopies[0] > 0) {
-                    throw new java.io.IOException(Lang.tf("有 %d 个文件复制失败，导出已中止", failedCopies[0]));
-                }
-                task.subs.get(0).state = Tasks.State.DONE;
-
-                task.subs.get(1).state = Tasks.State.RUNNING;
-                java.util.Map<Path, String> downloadUrls = new java.util.LinkedHashMap<>();
-                if (exportDontCheckHosted) {
-                    data.launchLog("导出：已选择直接打包资源文件，跳过联网托管查询");
-                } else if (!hostedCandidates.isEmpty()) {
-                    try {
-                        StringBuilder hashes = new StringBuilder("[");
-                        java.util.Map<String, Path> byHash = new java.util.LinkedHashMap<>();
-                        boolean first = true;
-                        for (Path file : hostedCandidates) {
-                            String sha1 = sha1Hex(file);
-                            byHash.put(sha1, file);
-                            if (!first) hashes.append(",");
-                            first = false;
-                            hashes.append("\"").append(sha1).append("\"");
-                        }
-                        hashes.append("]");
-                        String body = "{\"hashes\": " + hashes + ", \"algorithm\": \"sha1\"}";
-                        java.util.Map<String, Object> root = Json.obj(Json.parse(Modrinth.post(
-                                "https://api.modrinth.com/v2/version_files", body)));
-                        for (Map.Entry<String, Path> e : byHash.entrySet()) {
-                            Map<String, Object> hit = Json.obj(root.get(e.getKey()));
-                            if (hit.isEmpty()) continue;
-                            String confirmed = Json.str(Json.obj(hit.get("hashes")), "sha1", "");
-                            if (!confirmed.equalsIgnoreCase(e.getKey())) continue;
-                            List<Object> files = Json.arr(hit.get("files"));
-                            if (files.isEmpty()) continue;
-                            String url = Json.str(Json.obj(files.get(0)), "url", "");
-                            if (!url.isEmpty()) downloadUrls.put(e.getValue(), url);
-                        }
-                    } catch (Exception e) {
-                        // 取消也放行等待线程
-                        final Exception fe = e;
-                        final boolean[] proceed = {false};
-                        CountDownLatch latch = new CountDownLatch(1);
-                        javafx.application.Platform.runLater(() -> {
-                            Dialogs.confirm(win, "部分文件信息获取失败",
-                                    Lang.tf("联网获取部分文件信息失败（%s），是否继续导出？\n\n"
-                                            + "若继续，无法获取信息的文件将被直接打包。由于二次分发可能违反使用协议，请尽量不要公开发布导出的整合包！",
-                                            fe.getMessage()),
-                                    () -> {
-                                        proceed[0] = true;
-                                        latch.countDown();
-                                    },
-                                    false, latch::countDown);
-                        });
-                        boolean confirmed;
-                        try {
-                            confirmed = latch.await(5, java.util.concurrent.TimeUnit.MINUTES);
-                        } catch (InterruptedException ie) {
-                            Thread.currentThread().interrupt();
-                            confirmed = false;
-                        }
-                        if (!confirmed) javafx.application.Platform.runLater(win::closeModal);
-                        if (!proceed[0]) throw new Exception("导出已取消");
-                    }
-                }
-                task.subs.get(1).state = Tasks.State.DONE;
-
-                Path payloadRoot = cache.resolve("modpack");
-                copyExtraFiles(payloadRoot);
-                if (exportIncludeLauncher) packLauncherFiles(payloadRoot);
-                if (exportIncludeLauncherCustom) packLauncherCustom(payloadRoot);
-
-                task.subs.get(2).state = Tasks.State.RUNNING;
-                if (exportModrinth) {
-                    StringBuilder filesJson = new StringBuilder("[");
-                    boolean first = true;
-                    for (Map.Entry<Path, String> e : downloadUrls.entrySet()) {
-                        Path file = e.getKey();
-                        if (!first) filesJson.append(",");
-                        first = false;
-                        String relative = overrides.relativize(file).toString().replace('\\', '/');
-                        filesJson.append("{\"path\":").append(Json.quote(relative))
-                                .append(",\"hashes\":{\"sha1\":").append(Json.quote(sha1Hex(file)))
-                                .append(",\"sha512\":").append(Json.quote(sha512Hex(file)))
-                                .append("},\"env\":{\"client\":\"required\",\"server\":\"required\"},\"downloads\":[")
-                                .append(Json.quote(e.getValue()))
-                                .append("],\"fileSize\":").append(Files.size(file)).append("}");
-                        Files.deleteIfExists(file);
-                    }
-                    filesJson.append("]");
-                    StringBuilder deps = new StringBuilder("{\"minecraft\":").append(Json.quote(vanillaName(ins)));
-                    String loaderVer = loaderVersion(ins);
-                    if (loaderVer != null) {
-                        if (ins.version.toLowerCase(java.util.Locale.ROOT).contains("-forge")) deps.append(",\"forge\":").append(Json.quote(loaderVer));
-                        else if (ins.version.toLowerCase(java.util.Locale.ROOT).contains("-neoforge")) deps.append(",\"neoforge\":").append(Json.quote(loaderVer));
-                        else deps.append(",\"fabric-loader\":").append(Json.quote(loaderVer));
-                    }
-                    deps.append("}");
-                    String index = new StringBuilder("{\"game\":\"minecraft\",\"formatVersion\":1,\"versionId\":")
-                            .append(Json.quote(fPackVersion))
-                            .append(",\"name\":").append(Json.quote(fPackName))
-                            .append(",\"files\":").append(filesJson)
-                            .append(",\"dependencies\":").append(deps)
-                            .append("}").toString();
-                    Files.writeString(cache.resolve("modpack").resolve("modrinth.index.json"), index, StandardCharsets.UTF_8);
-                } else {
-                    StringBuilder conf = new StringBuilder();
-                    for (String r : effRules) conf.append(r).append(System.lineSeparator());
-                    Files.writeString(cache.resolve("modpack").resolve("TCraft-Export-Config.txt"), conf.toString(), StandardCharsets.UTF_8);
-                }
-
-                Path packRoot = cache.resolve("modpack");
-                java.util.concurrent.atomic.AtomicInteger zipFailures = new java.util.concurrent.atomic.AtomicInteger();
-                task.threads = 1;
-                try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(partialZip))) {
-                    try (var walk = Files.walk(packRoot)) {
-                        walk.filter(Files::isRegularFile).forEach(file -> {
-                            try {
-                                String entryName = packRoot.relativize(file).toString().replace('\\', '/');
-                                zip.putNextEntry(new ZipEntry(entryName));
-                                Files.copy(file, zip);
-                                zip.closeEntry();
-                            } catch (Exception ex) {
-                                zipFailures.incrementAndGet();
-                                data.log("打包文件失败：" + file + " " + Log.describe(ex));
-                            }
-                        });
-                    }
-                }
-                if (zipFailures.get() > 0) {
-                    Files.deleteIfExists(partialZip);
-                    throw new java.io.IOException(Lang.tf("有 %d 个文件打包失败，导出已中止", zipFailures.get()));
-                }
-                Files.move(partialZip, fTarget.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                task.subs.get(2).state = Tasks.State.DONE;
-                task.state = Tasks.State.DONE;
-                task.progress = 1;
-                javafx.application.Platform.runLater(() -> {
-                    win.toast("导出完成", fTarget.getName(), 1);
-                    Shell.openFolder(fTarget.getParent().toString());
-                });
-            } catch (Exception e) {
-                try { Files.deleteIfExists(partialZip); } catch (Exception ignored) { }
-                task.subs.forEach(sub -> {
-                    if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
-                });
-                task.error = e.getMessage() == null ? "未知错误" : e.getMessage();
-                task.state = task.canceled ? Tasks.State.CANCELED : Tasks.State.FAILED;
-                javafx.application.Platform.runLater(() ->
-                        win.toast(task.canceled ? "导出已取消" : "导出失败", task.error, 3));
-            } finally {
-                if (cache != null) {
-                    try (var walk = Files.walk(cache)) {
-                        walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-        });
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(Lang.t("压缩文件"), "*.zip"));
+        return chooser.showSaveDialog(win.stage);
     }
 
     private static String vanillaName(Data.Instance ins) {
-        String v = ins.version;
+        String v = versionJsonBase(ins);
+        String lower = v.toLowerCase(java.util.Locale.ROOT);
+        // Loader IDs put the game version last, such as fabric-loader-x-1.20.1
+        if (lower.startsWith("fabric-loader-") || lower.startsWith("legacy-fabric-loader-")
+                || lower.startsWith("quilt-loader-")) {
+            int dash = v.lastIndexOf('-');
+            if (dash > 0 && dash + 1 < v.length()) return v.substring(dash + 1);
+        }
         for (String sfx : new String[]{"-forge", "-fabric", "-neoforge", "-quilt"}) {
-            int i = v.toLowerCase(java.util.Locale.ROOT).indexOf(sfx);
-            if (i > 0) v = v.substring(0, i);
+            int i = lower.indexOf(sfx);
+            if (i > 0) return v.substring(0, i);
         }
         return v;
     }
 
     private static String loaderVersion(Data.Instance ins) {
-        String v = ins.version;
+        String declared = ins.loaderVersion == null ? "" : ins.loaderVersion.trim();
+        if (!declared.isEmpty() && ins.loader != null && !ins.loader.isEmpty()
+                && !"原版".equals(ins.loader)) {
+            return declared;
+        }
+        String parsed = parseLoaderVersion(ins.version);
+        if (parsed != null) return parsed;
+        return parseLoaderVersion(versionJsonBase(ins));
+    }
+
+    private static String parseLoaderVersion(String version) {
+        String v = version == null ? "" : version.trim();
+        String lower = v.toLowerCase(java.util.Locale.ROOT);
+        String prefix = lower.startsWith("legacy-fabric-loader-") ? "legacy-fabric-loader-"
+                : lower.startsWith("fabric-loader-") ? "fabric-loader-"
+                : lower.startsWith("quilt-loader-") ? "quilt-loader-" : "";
+        if (!prefix.isEmpty()) {
+            String rest = v.substring(prefix.length());
+            int dash = rest.lastIndexOf('-');
+            return dash > 0 ? rest.substring(0, dash) : rest;
+        }
         for (String sfx : new String[]{"-forge-", "-fabric-", "-neoforge-", "-quilt-"}) {
-            int i = v.toLowerCase(java.util.Locale.ROOT).indexOf(sfx);
+            int i = lower.indexOf(sfx);
             if (i > 0) return v.substring(i + sfx.length());
         }
         return null;
+    }
+
+    // Follow inheritsFrom so modpack instances report their real game/loader IDs
+    private static String versionJsonBase(Data.Instance ins) {
+        return InstanceMeta.gameVersion(ins);
     }
 
     private static String sha1Hex(Path file) throws Exception {
@@ -4637,27 +4666,38 @@ public class PageInstanceSetup implements Page {
         File file = chooser.showSaveDialog(win.stage);
         if (file == null) return;
         win.toast("开始备份", file.getName(), 0);
-        exportTo(ins, file, "备份实例 · " + ins.name);
+        exportTo(file, "备份实例 · " + ins.name);
     }
 
-    private void exportTo(Data.Instance ins, File file, String title) {
+    private void exportTo(File file, String title) {
         Tasks.Task task = new Tasks.Task(title);
         task.subs.add(new Tasks.SubTask("写入压缩包"));
         Tasks.INSTANCE.add(task);
+        // Resolve on the FX thread so a later instance switch cannot back up another instance
+        Path game = instanceRoot();
         Threads.start("TCL-Backup", () -> {
             boolean complete = false;
             Path target = file.toPath();
-            Path part = target.resolveSibling(target.getFileName() + ".part");
+            Path part = null;
             try {
-                Path game = instanceRoot();
+                // Unique partial so two backups cannot delete each other's temp file
+                part = Files.createTempFile(target.toAbsolutePath().getParent(),
+                        target.getFileName() + ".", ".part");
+                final Path absPart = part.toAbsolutePath().normalize();
+                final Path absTarget = target.toAbsolutePath().normalize();
                 List<Path> files = new ArrayList<>();
                 for (String sub : new String[]{"mods", "config", "saves", "resourcepacks", "shaderpacks", "options.txt"}) {
                     Path p = game.resolve(sub);
-                    if (Files.isDirectory(p)) {
+                    if (Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
                         try (var stream = Files.walk(p)) {
-                            stream.filter(Files::isRegularFile).forEach(files::add);
+                            stream.filter(f -> Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                                    .filter(f -> !f.toAbsolutePath().normalize().equals(absPart))
+                                    .filter(f -> !f.toAbsolutePath().normalize().equals(absTarget))
+                                    .forEach(files::add);
                         }
-                    } else if (Files.isRegularFile(p)) files.add(p);
+                    } else if (Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        files.add(p);
+                    }
                 }
                 task.remainingFiles = files.size();
                 try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(
@@ -4674,18 +4714,13 @@ public class PageInstanceSetup implements Page {
                         task.stage = "正在备份 " + done + " / " + files.size();
                     }
                 }
-                try {
-                    Files.move(part, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                    Files.move(part, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
+                Io.moveAtomic(part, target);
                 task.state = Tasks.State.DONE;
                 task.subs.get(0).state = Tasks.State.DONE;
                 task.stage = "备份完成";
                 complete = true;
                 javafx.application.Platform.runLater(() -> win.toast("备份完成", file.getName(), 1));
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 task.subs.forEach(sub -> {
                     if (sub.state == Tasks.State.RUNNING) sub.state = Tasks.State.FAILED;
                 });
@@ -4693,7 +4728,7 @@ public class PageInstanceSetup implements Page {
                 task.stage = e.getMessage() == null ? "备份失败" : e.getMessage();
                 javafx.application.Platform.runLater(() -> win.toast("备份失败", task.stage, 3));
             } finally {
-                if (!complete) {
+                if (!complete && part != null) {
                     try {
                         Files.deleteIfExists(part);
                     } catch (Exception ignored) {
@@ -4904,7 +4939,7 @@ public class PageInstanceSetup implements Page {
             Files.copy(self, payloadRoot.resolve(target), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
         Path res = base.resolve("res");
-        if (Files.isDirectory(res)) copyDirectory(res, payloadRoot.resolve("res"));
+        if (Files.isDirectory(res)) Io.copyDirectory(res, payloadRoot.resolve("res"));
         String readme = "TCraft Launcher JavaFX 版整合包附带的启动器文件说明" + System.lineSeparator()
                 + System.lineSeparator()
                 + "本压缩包已包含启动器程序、启动脚本与资源文件。" + System.lineSeparator()
@@ -4920,29 +4955,13 @@ public class PageInstanceSetup implements Page {
         if (!Files.isDirectory(gameTcl)) return;
         for (String sub : new String[]{"Pictures", "Videos", "Musics", "Music", "Help"}) {
             Path src = gameTcl.resolve(sub);
-            if (Files.isDirectory(src)) copyDirectory(src, payloadRoot.resolve("TCL").resolve(sub));
+            if (Files.isDirectory(src)) Io.copyDirectory(src, payloadRoot.resolve("TCL").resolve(sub));
         }
         for (String f : new String[]{"Logo.png", "Setup.ini", "hints.txt"}) {
             Path src = gameTcl.resolve(f);
             if (Files.isRegularFile(src)) {
                 Files.copy(src, payloadRoot.resolve("TCL").resolve(f), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
-        }
-    }
-
-    private static void copyDirectory(Path src, Path dest) throws Exception {
-        try (var walk = Files.walk(src)) {
-            walk.forEach(p -> {
-                try {
-                    Path t = dest.resolve(src.relativize(p).toString());
-                    if (Files.isDirectory(p)) Files.createDirectories(t);
-                    else {
-                        Files.createDirectories(t.getParent());
-                        Files.copy(p, t, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    }
-                } catch (Exception ignored) {
-                }
-            });
         }
     }
 
@@ -4955,17 +4974,19 @@ public class PageInstanceSetup implements Page {
                 boolean isFolder = p.endsWith("/") || p.endsWith("\\");
                 Path src = Paths.get(p);
                 if (!Files.exists(src)) {
-                    win.toast(Lang.t("未找到配置文件中指定的单个文件：") + p, "", 3);
+                    javafx.application.Platform.runLater(() ->
+                            win.toast(Lang.t("未找到配置文件中指定的单个文件：") + p, "", 3));
                     continue;
                 }
                 if (isFolder) {
-                    copyDirectory(src, payloadRoot.resolve(src.getFileName().toString()));
+                    Io.copyDirectory(src, payloadRoot.resolve(src.getFileName().toString()));
                 } else {
                     Files.copy(src, payloadRoot.resolve(src.getFileName().toString()),
                             java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 }
             } catch (Exception e) {
-                win.toast(Lang.t("复制追加内容失败：") + p, e.getMessage(), 3);
+                javafx.application.Platform.runLater(() ->
+                        win.toast(Lang.t("复制追加内容失败：") + p, e.getMessage(), 3));
             }
         }
     }
