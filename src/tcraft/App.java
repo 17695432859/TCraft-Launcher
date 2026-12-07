@@ -66,6 +66,10 @@ public class App extends Application {
             }
             stage.setAlwaysOnTop(false);
             window.playIntroWhenReady();
+            // Jank guard starts after the intro, it only degrades on measured misses
+            if (Data.get().getBool("SystemJankGuard", true)) {
+                Jank.install();
+            }
             PauseTransition legalPrompt = new PauseTransition(Duration.millis(500));
             legalPrompt.setOnFinished(e -> Legal.ensureAccepted(window));
             legalPrompt.play();
@@ -151,7 +155,7 @@ public class App extends Application {
         Updates.checkOnStartup(window);
         startStartupInstance();
 
-        PauseTransition memoryTrim = new PauseTransition(Duration.seconds(8));
+        PauseTransition memoryTrim = new PauseTransition(Duration.seconds(25));
         memoryTrim.setOnFinished(e -> Memory.trim());
         memoryTrim.play();
     }

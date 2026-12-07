@@ -2229,6 +2229,8 @@ public final class MainWindow {
             }
         }
         cancelRightRefresh();
+        // Page switches miss the most frames, open a short observation window
+        Jank.watch(2500);
         Page page;
         try {
             page = createPage(key);
@@ -2614,7 +2616,7 @@ public final class MainWindow {
     }
 
     private boolean animationsOn() {
-        return !Performance.lowEnd() && data.getInt("UiAnimSpeed", 100) > 0;
+        return !Performance.struggling() && data.getInt("UiAnimSpeed", 100) > 0;
     }
 
     private void applyNav(String key) {

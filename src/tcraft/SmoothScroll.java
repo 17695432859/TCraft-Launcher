@@ -347,7 +347,8 @@ final class SmoothScroll {
 
     private void suspendEffects() {
         // Software rendering already drops shadows, walking the tree only costs frames
-        if (Performance.lowEnd()) return;
+        // Measured jank also skips the tree walk, attaching and detaching effects costs frames
+        if (Performance.struggling()) return;
         if (effectsSuspended) {
             restartRestore();
             return;
@@ -361,7 +362,7 @@ final class SmoothScroll {
     }
 
     private void scheduleWarmScan() {
-        if (Performance.lowEnd()) return;
+        if (Performance.struggling()) return;
         if (effectsSuspended || effectCache != null) return;
         if (pane.getScene() == null || !pane.isVisible()) return;
         if (warmDelay == null) {

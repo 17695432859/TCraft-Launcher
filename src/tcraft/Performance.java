@@ -38,4 +38,10 @@ final class Performance {
         }
         return false;
     }
+
+    // Measured jank or a low-end machine. Only gates transitions and scroll-time shadows,
+    // static look still follows lowEnd so the page renders the same.
+    static boolean struggling() {
+        return lowEnd() || Jank.degraded();
+    }
 }

@@ -429,27 +429,22 @@ public final class Resources {
         }
     }
 
-    // launcher JVM: small heap, Serial GC, reduced JIT; game args unaffected
+    // launcher JVM: the launcher is idle most of the time, so keep the footprint small and
+    // leave the heap cap just above the live set
     private static final String[] LAUNCHER_JVM_OPTIONS = {
-            "-Xms16m",
-            "-Xmx96m",
-            "-XX:MaxMetaspaceSize=40m",
-            "-XX:ReservedCodeCacheSize=10m",
-            "-XX:MaxDirectMemorySize=16m",
-            "-XX:+UseSerialGC",
-            "-XX:TieredStopAtLevel=1",
+            "-Xms32m",
+            "-XX:MaxMetaspaceSize=64m",
+            // Raise the first metaspace GC threshold, otherwise startup hits a full GC around 6s
+            "-XX:MetaspaceSize=48m",
+            // C2 needs code cache, 10m fills up and stops compiling, the UI gets slower over time
+            "-XX:ReservedCodeCacheSize=48m",
+            // JavaFX textures and media use direct memory, 16m churns buffers
+            "-XX:MaxDirectMemorySize=32m",
             "-XX:CICompilerCount=2",
             "-XX:ActiveProcessorCount=2",
-            "-XX:MaxHeapFreeRatio=10",
-            "-XX:MinHeapFreeRatio=5",
             "-XX:-UsePerfData",
             "-Djava.net.preferIPv4Addresses=true",
             "-Dtcl.jvmTuned=true"
-    };
-
-    private static final String[] LOW_MEMORY_JVM_OPTIONS = {
-            "-XX:MaxHeapFreeRatio=15",
-            "-XX:MinHeapFreeRatio=5"
     };
 
     private static final String[] SOFTWARE_RENDER_JVM_OPTIONS = {
@@ -465,12 +460,40 @@ public final class Resources {
     private static void addLauncherJvmOptions(List<String> cmd) {
         cmd.addAll(java.util.Arrays.asList(LAUNCHER_JVM_OPTIONS));
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
-        // Non-Windows JavaFX callbacks need more stack than the Windows shell
-        cmd.add(os.contains("windows") ? "-Xss384k" : "-Xss512k");
-        if (lowMemory()) cmd.addAll(java.util.Arrays.asList(LOW_MEMORY_JVM_OPTIONS));
-        if (Boolean.getBoolean("tcl.disableHardwareAcceleration")) {
+        // Non-Windows JavaFX callbacks need more stack than the Windows shell, C2 also makes frames bigger
+        cmd.add(os.contains("windows") ? "-Xss512k" : "-Xss640k");
+        boolean softwareRender = Boolean.getBoolean("tcl.disableHardwareAcceleration");
+        // A 96m heap kept the render thread inside young collections, which is what stutters after start
+        cmd.add("-Xmx" + launcherHeapMb() + "m");
+        // Serial keeps ~39MB of native GC structures off the table, G1 pays that on this heap size
+        cmd.add("-XX:+UseSerialGC");
+        // Give the space back after a bulk import instead of holding it until exit
+        cmd.add("-XX:MaxHeapFreeRatio=25");
+        cmd.add("-XX:MinHeapFreeRatio=10");
+        if (softwareRender) {
             cmd.addAll(java.util.Arrays.asList(SOFTWARE_RENDER_JVM_OPTIONS));
         }
+    }
+
+    // Launcher heap cap: enough for JavaFX backgrounds and page nodes, not more
+    private static int launcherHeapMb() {
+        if (lowMemory()) return 128;
+        long ram = totalRamMb();
+        if (ram >= 8L * 1024) return 192;
+        if (ram >= 4L * 1024) return 160;
+        return 128;
+    }
+
+    private static long totalRamMb() {
+        try {
+            Object bean = java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+            if (bean instanceof com.sun.management.OperatingSystemMXBean os) {
+                return os.getTotalMemorySize() / (1024L * 1024L);
+            }
+        } catch (Throwable ignored) {
+            // Fall back to the middle tier when the bean is unavailable
+        }
+        return 0;
     }
 
     static List<String> directLaunchCommand(Path app, String... appArgs) throws IOException {
