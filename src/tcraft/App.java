@@ -77,6 +77,18 @@ public class App extends Application {
                 Plugins.get().fire("app.start", java.util.Map.of("version", Build.VERSION));
             });
             pluginLoad.play();
+            // Old data can record NeoForge/Forge as vanilla, reconcile once the first screen is up
+            PauseTransition loaderFix = new PauseTransition(Duration.millis(1800));
+            loaderFix.setOnFinished(e -> {
+                try {
+                    if (InstanceMeta.reconcileLoaders(Data.get())) {
+                        Data.get().save();
+                        window.refreshRightWithLoading();
+                    }
+                } catch (Throwable ignored) {
+                }
+            });
+            loaderFix.play();
             // 通知旧进程收掉启动窗
             try {
                 Files.writeString(Resources.logDir().resolve(".window-ready"), "1");

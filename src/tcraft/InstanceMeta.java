@@ -167,10 +167,14 @@ public final class InstanceMeta {
 
     private static final class VersionMeta {
         final String loader;
+        final String loaderVersion;
+        final String mcVersion;
         final String kind;
 
-        VersionMeta(String loader, String kind) {
+        VersionMeta(String loader, String loaderVersion, String mcVersion, String kind) {
             this.loader = loader == null ? "" : loader;
+            this.loaderVersion = loaderVersion == null ? "" : loaderVersion;
+            this.mcVersion = mcVersion == null ? "" : mcVersion;
             this.kind = kind == null ? "" : kind;
         }
     }
@@ -197,6 +201,54 @@ public final class InstanceMeta {
         String saved = normalizeLoader(ins.loader);
         if (!saved.isEmpty() && !"原版".equals(saved)) return saved;
         return loaderFromText((ins.name == null ? "" : ins.name) + " " + (ins.version == null ? "" : ins.version));
+    }
+
+    // Loader version from --fml.* arguments or the library coordinate
+    public static String loaderVersion(Path versionDir) {
+        return versionMeta(versionDir).loaderVersion;
+    }
+
+    // Vanilla version the instance runs on
+    public static String mcVersion(Path versionDir) {
+        return versionMeta(versionDir).mcVersion;
+    }
+
+    // Card subtitle, e.g. NeoForge 21.1.265 · 1.21.1
+    public static String loaderSummary(String loader, String loaderVersion, String mcVersion) {
+        if (loader == null || loader.isEmpty()) return "已导入的版本";
+        StringBuilder sb = new StringBuilder(loader);
+        if (loaderVersion != null && !loaderVersion.isEmpty()) sb.append(' ').append(loaderVersion);
+        if (mcVersion != null && !mcVersion.isEmpty()) sb.append(" · ").append(mcVersion);
+        return sb.toString();
+    }
+
+    // Only rewrites fields the auto import filled in, user descriptions and icons stay
+    public static boolean applyLoaderInfo(Data.Instance ins, String loader, String loaderVersion, String mcVersion) {
+        if (ins == null || loader == null || loader.isEmpty() || "原版".equals(loader)) return false;
+        String oldLoader = ins.loader == null ? "" : ins.loader;
+        String oldVersion = ins.loaderVersion == null ? "" : ins.loaderVersion;
+        boolean wrong = oldLoader.isEmpty() || "原版".equals(oldLoader);
+        boolean incomplete = oldLoader.equals(loader) && loaderVersion != null && !loaderVersion.isEmpty()
+                && !loaderVersion.equals(oldVersion);
+        if (!wrong && !incomplete) return false;
+        ins.loader = loader;
+        if (loaderVersion != null && !loaderVersion.isEmpty()) ins.loaderVersion = loaderVersion;
+        String desc = ins.description == null ? "" : ins.description;
+        if (desc.isEmpty() || desc.equals("已导入的版本")) ins.description = loaderSummary(loader, loaderVersion, mcVersion);
+        if (ins.icon == null || ins.icon.isEmpty() || "Grass.png".equals(ins.icon)) ins.icon = icon(ins);
+        return true;
+    }
+
+    // Old data can record NeoForge/Forge as vanilla, check every instance against its version JSON
+    public static boolean reconcileLoaders(Data data) {
+        if (data == null || data.instances == null) return false;
+        boolean changed = false;
+        for (Data.Instance ins : data.instances) {
+            Path dir = versionDir(ins);
+            if (dir == null) continue;
+            if (applyLoaderInfo(ins, detectLoader(dir), loaderVersion(dir), mcVersion(dir))) changed = true;
+        }
+        return changed;
     }
 
     public static String icon(Data.Instance ins) {
@@ -328,20 +380,20 @@ public final class InstanceMeta {
     }
 
     private static VersionMeta versionMeta(Path dir) {
-        if (dir == null) return new VersionMeta("", "");
+        if (dir == null) return new VersionMeta("", "", "", "");
         String name = dir.getFileName() == null ? "" : dir.getFileName().toString();
         Path json = dir.resolve(name + ".json");
         return readVersionMeta(json, 0, new java.util.HashSet<>());
     }
 
     private static VersionMeta readVersionMeta(Path file, int depth, java.util.Set<String> seen) {
-        if (depth > 4 || file == null || !Files.isRegularFile(file)) return new VersionMeta("", "");
+        if (depth > 4 || file == null || !Files.isRegularFile(file)) return new VersionMeta("", "", "", "");
         try {
             String key = file.toAbsolutePath().normalize().toString();
-            if (!seen.add(key)) return new VersionMeta("", "");
+            if (!seen.add(key)) return new VersionMeta("", "", "", "");
             long modified = Files.getLastModifiedTime(file).toMillis();
             long size = Files.size(file);
-            if (size <= 0 || size > MAX_VERSION_JSON) return new VersionMeta("", "");
+            if (size <= 0 || size > MAX_VERSION_JSON) return new VersionMeta("", "", "", "");
             CachedVersionMeta cached = VERSION_META.get(key);
             if (cached != null && cached.modified == modified && cached.size == size) return cached.meta;
 
@@ -352,6 +404,8 @@ public final class InstanceMeta {
             if (text.startsWith("\uFEFF")) text = text.substring(1);
             java.util.Map<String, Object> root = Json.obj(Json.parse(text));
             String ownLoader = detectLoader(root);
+            String ownLoaderVersion = detectLoaderVersion(root);
+            String ownMcVersion = detectMcVersion(root);
             String type = Json.str(root, "type", "").trim().toLowerCase(Locale.ROOT);
             String ownKind = "";
             if (!type.isEmpty()) {
@@ -364,7 +418,7 @@ public final class InstanceMeta {
             if ("special".equals(kindFromId(Json.str(root, "id", "")))) ownKind = "special";
 
             String inherit = Json.str(root, "inheritsFrom", "").trim();
-            VersionMeta base = new VersionMeta("", "");
+            VersionMeta base = new VersionMeta("", "", "", "");
             if (!inherit.isEmpty() && depth < 4) {
                 Path rootDir = file.getParent() == null ? null : file.getParent().getParent();
                 if (rootDir != null) {
@@ -379,33 +433,38 @@ public final class InstanceMeta {
             String loader = ownLoader;
             if (loader.isEmpty()) loader = base.loader;
             if (loader.isEmpty()) loader = loaderFromText(Json.str(root, "id", ""));
+            String loaderVersion = ownLoaderVersion;
+            if (loaderVersion.isEmpty()) loaderVersion = base.loaderVersion;
+            String mcVersion = ownMcVersion;
+            if (mcVersion.isEmpty()) mcVersion = base.mcVersion;
             String kind = base.kind;
             if (kind.isEmpty()) kind = ownKind;
             if (kind.isEmpty()) kind = kindFromId(Json.str(root, "id", ""));
-            VersionMeta meta = new VersionMeta(loader, kind);
+            VersionMeta meta = new VersionMeta(loader, loaderVersion, mcVersion, kind);
             if (VERSION_META.size() >= 512) VERSION_META.clear();
             VERSION_META.put(key, new CachedVersionMeta(modified, size, meta));
             return meta;
         } catch (Exception e) {
-            return new VersionMeta("", "");
+            return new VersionMeta("", "", "", "");
         }
     }
 
+    // Newer Forge / NeoForge may drop the forge artifact from libraries but keep --fml.* arguments
     private static String detectLoader(java.util.Map<String, Object> root) {
-        boolean neo = false;
-        boolean forge = false;
+        boolean neo = !fmlArg(root, "--fml.neoForgeVersion").isEmpty();
+        boolean forge = !fmlArg(root, "--fml.forgeVersion").isEmpty();
         boolean fabric = false;
         boolean quilt = false;
         boolean optifine = false;
         boolean lite = false;
         for (Object value : Json.arr(root.get("libraries"))) {
             String name = Json.str(Json.obj(value), "name", "").toLowerCase(Locale.ROOT);
-            if (name.contains("net.neoforged:neoforge") || name.contains("net.neoforged:forge")) neo = true;
-            else if (name.contains("net.minecraftforge:forge")) forge = true;
-            else if (name.contains("net.fabricmc:fabric-loader")) fabric = true;
-            else if (name.contains("org.quiltmc:quilt-loader")) quilt = true;
-            else if (name.contains("optifine:optifine")) optifine = true;
-            else if (name.contains("com.mumfrey:liteloader")) lite = true;
+            if (name.startsWith("net.neoforged:") || name.startsWith("net.neoforged.")) neo = true;
+            else if (name.startsWith("net.minecraftforge:")) forge = true;
+            else if (name.startsWith("net.fabricmc:fabric-loader")) fabric = true;
+            else if (name.startsWith("org.quiltmc:quilt-loader")) quilt = true;
+            else if (name.startsWith("optifine:optifine")) optifine = true;
+            else if (name.startsWith("com.mumfrey:liteloader")) lite = true;
         }
         if (!neo && !forge && !fabric && !quilt && !optifine && !lite) {
             String mainClass = Json.str(root, "mainClass", "").toLowerCase(Locale.ROOT);
@@ -420,6 +479,59 @@ public final class InstanceMeta {
         if (optifine) return "OptiFine";
         if (lite) return "LiteLoader";
         return "";
+    }
+
+    // The item right after a --fml.xxx argument holds its value
+    private static String fmlArg(java.util.Map<String, Object> root, String key) {
+        Object raw = root.get("arguments");
+        if (!(raw instanceof java.util.Map)) return "";
+        java.util.Map<String, Object> arguments = Json.obj(raw);
+        for (String group : new String[]{"game", "jvm"}) {
+            java.util.List<Object> list = Json.arr(arguments.get(group));
+            for (int i = 0; i + 1 < list.size(); i++) {
+                Object item = list.get(i);
+                String text = item instanceof String ? ((String) item).trim() : "";
+                if (!key.equals(text)) continue;
+                Object next = list.get(i + 1);
+                String value = next instanceof String ? ((String) next).trim() : "";
+                if (!value.isEmpty()) return value;
+            }
+        }
+        return "";
+    }
+
+    private static String detectLoaderVersion(java.util.Map<String, Object> root) {
+        String neo = fmlArg(root, "--fml.neoForgeVersion");
+        if (!neo.isEmpty()) return neo;
+        String forge = fmlArg(root, "--fml.forgeVersion");
+        if (!forge.isEmpty()) return forge;
+        for (Object value : Json.arr(root.get("libraries"))) {
+            String name = Json.str(Json.obj(value), "name", "");
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("net.neoforged:neoforge:") || lower.startsWith("net.neoforged:forge:")
+                    || lower.startsWith("net.fabricmc:fabric-loader:")
+                    || lower.startsWith("org.quiltmc:quilt-loader:")
+                    || lower.startsWith("net.minecraftforge:forge:")) {
+                String version = artifactVersion(name);
+                if (!version.isEmpty()) return version;
+            }
+        }
+        return "";
+    }
+
+    private static String detectMcVersion(java.util.Map<String, Object> root) {
+        String mc = fmlArg(root, "--fml.mcVersion");
+        if (!mc.isEmpty()) return mc;
+        String client = Json.str(root, "clientVersion", "").trim();
+        if (!client.isEmpty()) return client;
+        return "";
+    }
+
+    // group:artifact:version[:classifier]
+    private static String artifactVersion(String name) {
+        String[] parts = name == null ? new String[0] : name.split(":");
+        if (parts.length < 3) return "";
+        return parts[2].trim();
     }
 
     public static List<String> collections(Data.Instance ins) {
