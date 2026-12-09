@@ -1956,8 +1956,6 @@ TCL/Videos 里没有可用视频，请放入 mp4/m4v/mov。	No usable video in T
 把下面的联机码整段发给朋友，让他们在「加入房间」里粘贴即可。\n%s	Send your friends the whole link code below, and have them paste it in Join Room.\n%s	把下面的聯機碼整段發給朋友，讓他們在「加入房間」裡貼上即可。\n%s
 在 TCL 启动器「联机 → 加入房间」中粘贴下面的联机码，即可加入房间：\n%s	Paste the link code below in TCL Launcher → Join Room to join the room:\n%s	在 TCL 啟動器「聯機 → 加入房間」中貼上下面的聯機碼，即可加入房間：\n%s
 联机码解析失败：%s	Failed to parse link code: %s	聯機碼解析失敗：%s
- · 连接中…	 · Connecting…	 · 連接中…
- · 已下载 	 · Downloaded 	 · 已下載
 官方源	Official	官方來源
 下载更新 v%s	Downloading update v%s	下載更新 v%s
 \n\n…更早版本请到 Releases 查看	\n\n…for older releases, see the Releases page	\n\n…較早版本請到 Releases 查看
@@ -2186,7 +2184,6 @@ Mod 镜像源	Mod mirror source	Mod 鏡像來源
 所有背景视频都无法播放，已切回图片背景	All background videos failed to play; switched back to the image background.	所有背景影片都無法播放，已切回圖片背景。
 提示：已开启版本隔离，共享目录的 mods 不会自动复制到 	Note: version isolation is enabled; mods in the shared directory are not copied to 	提示：已開啟版本隔離，共享目錄的 mods 不會自動複製到 
 正在下载 WebP 解码库…	Downloading WebP decoder…	正在下載 WebP 解碼器…
-正在下载 JavaFX %s（%d/%d）	Downloading JavaFX %s (%d/%d)	正在下載 JavaFX %s（%d/%d）
 %s 下载失败	%s download failed	%s 下載失敗
 刷新新闻失败	Failed to refresh news	重新整理新聞失敗
 图标来自 Lucide（ISC），WebP 解码使用 jwebp（Apache-2.0），联机能力来自 EasyTier，在此一并致谢。	Icons from Lucide (ISC), WebP decoding via jwebp (Apache-2.0), and multiplayer powered by EasyTier. Thanks to all.	圖示來自 Lucide（ISC），WebP 解碼使用 jwebp（Apache-2.0），連機能力來自 EasyTier，在此一併致謝。
@@ -2731,3 +2728,9 @@ Atom 中没有 tag	No tag in Atom feed	Atom 中沒有 tag
 Java 链接路径无效：	Invalid Java link path: 	Java 連結路徑無效：
 Java 运行时链接目标不存在：	Java runtime link target does not exist: 	Java 執行階段連結目標不存在：
 Java 运行时链接创建失败：	Failed to create the Java runtime link: 	Java 執行階段連結建立失敗：
+正在下载 JavaFX 运行库…	Downloading the JavaFX runtime…	正在下載 JavaFX 執行階段…
+深色模式	Dark mode	深色模式
+浅色模式	Light mode	淺色模式
+界面配色	Interface palette	介面配色
+深色模式会同步切换面板、卡片、输入框与弹窗的配色。	Dark mode also recolors panels, cards, inputs and dialogs.	深色模式會同步切換面板、卡片、輸入框與彈窗的配色。
+外观已切换	Appearance switched	外觀已切換

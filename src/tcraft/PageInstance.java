@@ -415,8 +415,7 @@ public class PageInstance implements Page {
         }
         card.getChildren().add(inner);
         card.setOnMouseClicked(e -> chooseInstance(ins));
-        card.setOnMouseEntered(e -> card.setBackground(
-                Ui.fill(Color.web("#ffffff", Math.min(0.92, Theme.componentOpacity + 0.3)), 9)));
+        card.setOnMouseEntered(e -> card.setBackground(Ui.fill(Theme.rowHoverBg(), 9)));
         card.setOnMouseExited(e -> card.setBackground(Ui.fill(Theme.cardBg, 9)));
         return card;
     }

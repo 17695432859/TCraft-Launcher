@@ -1,9 +1,7 @@
 package tcraft;
 
-/**
- * 运行期渲染能力判断。软件渲染下阴影、模糊和整页转场会成倍放大重绘量，
- * 这些装饰直接跳过。
- */
+// Runtime rendering capability check. Under software rendering, shadows, blurs and
+// full-page transitions multiply repaints, so those decorations are skipped.
 final class Performance {
 
     private static volatile boolean checked;

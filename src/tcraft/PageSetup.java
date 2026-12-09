@@ -246,12 +246,7 @@ public class PageSetup implements Page {
     }
 
     private void header(VBox page, String title, String subtitle) {
-        VBox head = new VBox(5);
-        Label sub = Ui.label(subtitle, 13, Theme.text);
-        sub.setOpacity(0.55);
-        head.getChildren().addAll(Ui.bold(title, 30, Theme.text), sub);
-        VBox.setMargin(head, new Insets(0, 0, 20, 0));
-        page.getChildren().add(head);
+        Ui.pageHeader(page, title, subtitle, 20);
     }
 
     private Ui.Card addCard(VBox page, String title) {
@@ -651,6 +646,12 @@ public class PageSetup implements Page {
     private void buildThemeCard(VBox page) {
         Ui.Card theme = addCard(page, "主题与配色");
         theme.add(Ui.label("主题的强调色会应用到按钮、滑块与选中态，切换后立即生效。", 12, Theme.gray2));
+        Ui.Check darkMode = Ui.checkBox("深色模式", Theme.dark());
+        darkMode.setOnAction(() -> {
+            Theme.setDarkMode(darkMode.isSelected());
+            win.toast("外观已切换", darkMode.isSelected() ? "深色模式" : "浅色模式", 1);
+        });
+        theme.add(Ui.settingRow("界面配色", darkMode, "深色模式会同步切换面板、卡片、输入框与弹窗的配色。"));
         if (!Theme.nextHiddenThemeName().isEmpty()) {
             int left = Theme.launchesToNextUnlock(data.getInt("SystemCount", 0));
             // 键须与 res 表完全一致

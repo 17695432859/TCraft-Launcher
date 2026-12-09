@@ -39,7 +39,9 @@ public final class Theme {
     public static double componentOpacity = 0.5;
     public static Color cardBg = Color.web("#ffffff", 245 * 0.5 / 255);
     public static Color sidebarBg = Color.web("#ffffff", 0.945);
-    public static final Color dialogBg = Color.web("#fbfbfb");
+    public static Color dialogBg = Color.web("#fbfbfb");
+    public static volatile boolean dark;
+    private static Boolean darkLoaded;
     public static final Color modalMask = Color.web("#000000", 90 / 255.0);
     public static final Color warnMask = Color.color(80 / 255.0, 0, 0, 140 / 255.0);
     public static Color fieldBg = Color.web("#ffffff", Math.min(1, (245 * 0.5 + 25) / 255));
@@ -479,10 +481,110 @@ public final class Theme {
         return f;
     }
 
+    public static boolean dark() {
+        return dark;
+    }
+
+    // Read once before the first UI tree is built
+    public static void prepareDark() {
+        if (darkLoaded != null) return;
+        try {
+            dark = Data.get().getBool("UiDarkMode", false);
+        } catch (Throwable t) {
+            dark = false;
+        }
+        darkLoaded = Boolean.TRUE;
+    }
+
+    public static void setDarkMode(boolean value) {
+        dark = value;
+        darkLoaded = Boolean.TRUE;
+        try {
+            Data d = Data.get();
+            d.set("UiDarkMode", value);
+            d.save();
+        } catch (Throwable ignored) {
+        }
+        applySurfaces();
+        applyComponentOpacity();
+        refreshCss();
+        Runnable applied = onAccentApplied;
+        if (applied != null) applied.run();
+    }
+
+    // Colors that flip with light/dark; alpha-driven surfaces follow in applyComponentOpacity
+    private static void applySurfaces() {
+        double max = Math.max(accent.getRed(), Math.max(accent.getGreen(), accent.getBlue()));
+        double min = Math.min(accent.getRed(), Math.min(accent.getGreen(), accent.getBlue()));
+        double light = (max + min) / 2;
+        double satP = max <= min ? 0 : (max - min) / (1 - Math.abs(2 * light - 1)) * 100;
+        double baseP = light * 100;
+        if (dark) {
+            text = Color.web("#e4e7ec");
+            gray1 = Color.web("#f2f4f7");
+            gray2 = Color.web("#a7afba");
+            gray3 = Color.web("#8b939e");
+            gray4 = Color.web("#6e757f");
+            gray5 = Color.web("#4b525c");
+            gray6 = Color.web("#2b313a");
+            sidebarBg = Color.web("#191d24", 0.97);
+            dialogBg = Color.web("#222831");
+            brush7 = Color.web("#2a303a");
+            blueHintBg = Color.web("#2f3742");
+            accentPale = accent;
+            accentPale2 = Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0.22);
+            halfWhite = Color.color(1, 1, 1, 0x2e / 255.0);
+        } else {
+            text = Color.web("#343d4a");
+            gray1 = Color.web("#404040");
+            gray2 = Color.web("#737373");
+            gray3 = Color.web("#8c8c8c");
+            gray4 = Color.web("#a6a6a6");
+            gray5 = Color.web("#cccccc");
+            gray6 = Color.web("#ebebeb");
+            sidebarBg = Color.web("#ffffff", 0.945);
+            dialogBg = Color.web("#fbfbfb");
+            brush7 = hsl(accent.getHue(), satP, baseP + 40);
+            blueHintBg = brush7;
+            accentPale = hsl(accent.getHue(), satP, baseP + 25);
+            accentPale2 = hsl(accent.getHue(), satP, baseP + 36);
+            halfWhite = Color.color(1, 1, 1, 0x55 / 255.0);
+        }
+        semiTransparent = Color.color(brush7.getRed(), brush7.getGreen(), brush7.getBlue(), 1 / 255.0);
+    }
+
+    // Accent used as text: dark on light surfaces, light on dark surfaces
+    public static Color accentText() {
+        return dark ? accentLight : accentDark;
+    }
+
+    // Floating cards: toasts, drag hints, small overlays
+    public static Color popoverBg() {
+        return dark ? Color.web("#262c36", 0.97) : Color.web("#ffffff", 0.97);
+    }
+
+    // Opaque page surface behind panels that are not cards
+    public static Color panelBg() {
+        return dark ? Color.web("#1a1f27") : Color.web("#fbfbfb");
+    }
+
+    public static Color rowHoverBg() {
+        return dark
+                ? Color.web("#2b323c", Math.min(0.95, componentOpacity + 0.35))
+                : Color.web("#ffffff", Math.min(0.92, componentOpacity + 0.3));
+    }
+
     public static void applyComponentOpacity() {
         int v = Data.get().getInt("UiComponentOpacity", 50);
         v = Math.max(0, Math.min(100, v));
         componentOpacity = v / 100.0;
+        if (dark) {
+            cardBg = Color.web("#22272f", Math.min(1, 250 * componentOpacity / 255));
+            fieldBg = Color.web("#2b323c", Math.min(1, (250 * componentOpacity + 25) / 255));
+            listHoverBg = Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(),
+                    Math.min(1, 215 * componentOpacity / 255));
+            return;
+        }
         cardBg = Color.web("#ffffff", Math.min(1, 245 * componentOpacity / 255));
         fieldBg = Color.web("#ffffff", Math.min(1, (245 * componentOpacity + 25) / 255));
         listHoverBg = Color.color(brush7.getRed(), brush7.getGreen(), brush7.getBlue(),
@@ -579,6 +681,12 @@ public final class Theme {
     public static void prepareStartupAccent(Path pictures) {
         if (startupPrepared) return;
         startupPrepared = true;
+        try {
+            prepareDark();
+            applySurfaces();
+            applyComponentOpacity();
+        } catch (Throwable ignored) {
+        }
         try {
             Data d = Data.get();
             int preset = d.getInt("UiThemePreset", -1);
@@ -756,6 +864,7 @@ public final class Theme {
         titleBar = deriveTitle
                 ? Color.hsb(hue, Math.min(0.85, base.getSaturation() * 0.82), Math.max(0.22, base.getBrightness() * 0.66))
                 : accentLight;
+        applySurfaces();
         applyComponentOpacity();
         refreshCss();
     }
@@ -778,6 +887,7 @@ public final class Theme {
         try {
             String css = resText("style.css");
             if (css.isEmpty()) return cssUrl;
+            if (dark) css = darkCss(css);
             css = css.replace("#4890f5", hex(accentLight))
                     .replace("#1370f3", hex(accent))
                     .replace("#eaf2fe", hex(accentPale3));
@@ -795,6 +905,27 @@ public final class Theme {
 
     private static String cssOwnPrefix() {
         return "tcraft-theme-" + ProcessHandle.current().pid() + "-";
+    }
+
+    // style.css is written for the light palette; swap the literal surfaces here
+    private static String darkCss(String css) {
+        int r = (int) Math.round(accent.getRed() * 255);
+        int g = (int) Math.round(accent.getGreen() * 255);
+        int b = (int) Math.round(accent.getBlue() * 255);
+        String pale = "rgba(" + r + ", " + g + ", " + b + ", 0.18)";
+        return css.replace("#343d4a", "#e4e7ec")
+                .replace("#fbfbfb", "#222831")
+                .replace("#eaf2fe", pale)
+                .replace("rgba(255, 255, 255, 0.78)", "rgba(43, 50, 60, 0.88)")
+                .replace("rgba(255, 255, 255, 0.94)", "rgba(52, 60, 71, 0.95)")
+                .replace("rgba(255, 255, 255, 0.85)", "rgba(52, 60, 71, 0.90)")
+                .replace("rgba(52, 61, 74, 0.22)", "rgba(228, 231, 236, 0.20)")
+                .replace("rgba(52, 61, 74, 0.38)", "rgba(228, 231, 236, 0.34)")
+                .replace("rgba(52, 61, 74, 0.42)", "rgba(228, 231, 236, 0.45)")
+                .replace("rgba(52, 61, 74, 0.35)", "rgba(228, 231, 236, 0.30)")
+                .replace("rgba(52, 61, 74, 0.28)", "rgba(0, 0, 0, 0.55)")
+                .replace("rgba(52, 61, 74, 0.18)", "rgba(228, 231, 236, 0.18)")
+                .replace("rgba(52, 61, 74, 0.12)", "rgba(228, 231, 236, 0.12)");
     }
 
     // 仅留当前代 旧文件延迟清理
@@ -1084,12 +1215,14 @@ public final class Theme {
 
     public static DropShadow shadow(double radius, double offsetY, double opacity, Color color) {
         if (Performance.lowEnd()) return NO_SHADOW;
+        // Text color is light in dark mode; a shadow that follows it would glow
+        Color ink = color.getBrightness() > 0.6 ? Color.web("#0a0d12") : color;
         ShadowKey key = new ShadowKey(radius, offsetY, opacity,
-                (int) (color.getRed() * 255) << 16
-                        | (int) (color.getGreen() * 255) << 8
-                        | (int) (color.getBlue() * 255));
+                (int) (ink.getRed() * 255) << 16
+                        | (int) (ink.getGreen() * 255) << 8
+                        | (int) (ink.getBlue() * 255));
         return SHADOWS.computeIfAbsent(key, k -> new DropShadow(k.radius(), 0, k.offsetY(),
-                new Color(color.getRed(), color.getGreen(), color.getBlue(), k.opacity())));
+                new Color(ink.getRed(), ink.getGreen(), ink.getBlue(), k.opacity())));
     }
 
     public static Node headImage(Image skin, double size) {

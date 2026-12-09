@@ -260,7 +260,7 @@ public final class Ui {
                 hovered = true;
                 if (!Performance.lowEnd()) setEffect(glow);
                 animateGlow(true);
-                titleLabel.setTextFill(Theme.accentDark);
+                titleLabel.setTextFill(Theme.accentText());
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
                 hovered = false;
@@ -477,6 +477,21 @@ public final class Ui {
         c.setSpacing(6);
         c.add(nodes);
         return c;
+    }
+
+    public static VBox pageHead(String title, String subtitle) {
+        VBox head = new VBox(5);
+        head.setAlignment(Pos.TOP_LEFT);
+        Label sub = label(subtitle, 13, Theme.text);
+        sub.setOpacity(0.55);
+        head.getChildren().addAll(bold(title, 30, Theme.text), sub);
+        return head;
+    }
+
+    public static void pageHeader(VBox page, String title, String subtitle, double bottom) {
+        VBox head = pageHead(title, subtitle);
+        VBox.setMargin(head, new Insets(0, 0, bottom, 0));
+        page.getChildren().add(head);
     }
 
     public static StackPane button(String text, int type) {
@@ -1513,22 +1528,22 @@ public final class Ui {
         String icon;
         switch (type) {
             case 1 -> {
-                bg = Color.web("#ffebd7", fa);
+                bg = Theme.dark ? Color.web("#f57a00", Math.min(0.24, fa)) : Color.web("#ffebd7", fa);
                 border = Color.web("#f57a00");
-                fg = Color.web("#d86c00");
+                fg = Theme.dark ? Color.web("#ffa94d") : Color.web("#d86c00");
                 icon = "triangle-alert";
             }
             case 2 -> {
-                bg = Color.web("#ffdddf", fa);
-                border = Color.web("#d82929");
-                fg = Color.web("#bf0b0b");
+                bg = Theme.dark ? Color.web("#d82929", Math.min(0.26, fa)) : Color.web("#ffdddf", fa);
+                border = Theme.dark ? Color.web("#ff7b7b") : Color.web("#d82929");
+                fg = Theme.dark ? Color.web("#ff8f8f") : Color.web("#bf0b0b");
                 icon = "circle-minus";
             }
             default -> {
                 Color hb = Theme.blueHintBg;
                 bg = Color.color(hb.getRed(), hb.getGreen(), hb.getBlue(), fa);
                 border = Theme.accentLight;
-                fg = Theme.accentDark;
+                fg = Theme.dark ? Theme.accentLight : Theme.accentDark;
                 icon = "info";
             }
         }
@@ -1606,8 +1621,8 @@ public final class Ui {
             this.selected = checked;
             checkScale.setX(checked ? 1 : 0);
             checkScale.setY(checked ? 1 : 0);
-            box.setBorder(border(checked ? Theme.accentDark : Theme.text, 3, 1.1));
-            check.setFill(checked ? Theme.accentDark : Theme.text);
+            box.setBorder(border(checked ? Theme.accentText() : Theme.text, 3, 1.1));
+            check.setFill(checked ? Theme.accentText() : Theme.text);
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_ENTERED, e -> {
                 if (isDisabled()) return;
                 colorTween(this, "uiCheckText", c -> { textColor = c; lab.setTextFill(c); }, textColor, Theme.accent, aniMs(100));
@@ -1621,7 +1636,7 @@ public final class Ui {
                 if (isDisabled()) return;
                 colorTween(this, "uiCheckText", c -> { textColor = c; lab.setTextFill(c); }, textColor, Theme.text, aniMs(200));
                 colorTween(this, "uiCheckBorder", boxBorderProperty(), currentBorder(),
-                        !isDisabled() ? (selected ? Theme.accentDark : Theme.text) : Theme.gray5, aniMs(200));
+                        !isDisabled() ? (selected ? Theme.accentText() : Theme.text) : Theme.gray5, aniMs(200));
                 box.setBackground(fill(Theme.halfWhite, 3));
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
@@ -1639,7 +1654,7 @@ public final class Ui {
                 if (onAction != null) onAction.run();
             });
             disabledProperty().addListener((o, was, now) -> {
-                Color c = now ? Theme.gray5 : (selected ? Theme.accentDark : Theme.text);
+                Color c = now ? Theme.gray5 : (selected ? Theme.accentText() : Theme.text);
                 lab.setTextFill(now ? Theme.gray5 : Theme.text);
                 box.setBorder(border(c, 3, 1.1));
                 check.setFill(c);
@@ -1696,7 +1711,7 @@ public final class Ui {
             if (selected) {
                 animateCheck(1, aniMs(300), EASE_OUT_BACK, aniMs(105));
                 colorTween(this, "uiCheckBorder", boxBorderProperty(), currentBorder(),
-                        isHover() && !isDisabled() ? Theme.accent : Theme.accentDark, aniMs(150));
+                        isHover() && !isDisabled() ? Theme.accent : Theme.accentText(), aniMs(150));
             } else {
                 animateCheck(0, aniMs(135), fluentIn(2), 0);
                 colorTween(this, "uiCheckBorder", boxBorderProperty(), currentBorder(), Theme.text, aniMs(150));
@@ -1746,8 +1761,8 @@ public final class Ui {
             dotScale.setX(checked ? 1 : 0);
             dotScale.setY(checked ? 1 : 0);
             if (checked) {
-                ring.setStroke(Theme.accentDark);
-                dot.setFill(Theme.accentDark);
+                ring.setStroke(Theme.accentText());
+                dot.setFill(Theme.accentText());
             }
             getChildren().addAll(holder, lab);
             this.selected = checked;
@@ -1759,7 +1774,7 @@ public final class Ui {
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_EXITED, e -> {
                 if (isDisabled()) return;
                 colorTween(this, "uiRadioText", c -> { textColor = c; lab.setTextFill(c); }, textColor, Theme.text, aniMs(200));
-                ringColorTween(currentRing(), selected ? Theme.accentDark : Theme.text, aniMs(200));
+                ringColorTween(currentRing(), selected ? Theme.accentText() : Theme.text, aniMs(200));
             });
             addEventHandler(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> {
                 if (isDisabled()) return;
@@ -1808,7 +1823,7 @@ public final class Ui {
                         new javafx.animation.KeyValue(dotScale.xProperty(), 1, EASE_OUT_BACK),
                         new javafx.animation.KeyValue(dotScale.yProperty(), 1, EASE_OUT_BACK)));
                 tl.play();
-                ringColorTween(currentRing(), isHover() && !isDisabled() ? Theme.accent : Theme.accentDark, aniMs(150));
+                ringColorTween(currentRing(), isHover() && !isDisabled() ? Theme.accent : Theme.accentText(), aniMs(150));
             } else {
                 javafx.animation.Timeline tl = new javafx.animation.Timeline(new javafx.animation.KeyFrame(
                         Duration.millis(Math.max(1, aniMs(150))),
@@ -2433,8 +2448,15 @@ public final class Ui {
 
     public static Background glassFill(double radius) {
         double a = Theme.cardBg.getOpacity();
-        Color top = Color.web("#ffffff", Math.min(1, a + 0.10));
-        Color bottom = Color.web("#ffffff", Math.max(0.08, a * 0.86));
+        Color top;
+        Color bottom;
+        if (Theme.dark) {
+            top = Color.web("#2b323c", Math.min(1, a + 0.10));
+            bottom = Color.web("#1d222a", Math.max(0.34, a * 0.92));
+        } else {
+            top = Color.web("#ffffff", Math.min(1, a + 0.10));
+            bottom = Color.web("#ffffff", Math.max(0.08, a * 0.86));
+        }
         return new Background(new BackgroundFill(
                 new LinearGradient(0, 0, 0, 1, true, CycleMethod.NO_CYCLE,
                         new Stop(0, top), new Stop(0.62, top.interpolate(bottom, 0.35)), new Stop(1, bottom)),
@@ -2442,7 +2464,8 @@ public final class Ui {
     }
 
     public static Border glassBorder(double radius) {
-        return new Border(new BorderStroke(Color.web("#ffffff", 0.55), BorderStrokeStyle.SOLID,
+        Color edge = Theme.dark ? Color.web("#ffffff", 0.10) : Color.web("#ffffff", 0.55);
+        return new Border(new BorderStroke(edge, BorderStrokeStyle.SOLID,
                 new CornerRadii(radius), new BorderWidths(1)));
     }
 

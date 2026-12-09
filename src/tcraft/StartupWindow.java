@@ -2,6 +2,7 @@ package tcraft;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Image;
@@ -12,15 +13,24 @@ import java.awt.image.BufferedImage;
 import java.io.InputStream;
 
 import javax.imageio.ImageIO;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 
-// 仅在首次启动或补齐运行库时显示
+// Shown on first launch and whenever runtime libraries must be fetched.
 public final class StartupWindow {
 
     private static final int W = 460;
     private static final int H = 170;
+    // 60 fps keeps the bar and the shimmer smooth without burning CPU.
+    private static final int FRAME_MS = 16;
+    private static final int SHIMMER_MS = 1400;
+    private static final Color CARD = new Color(0xfb, 0xfb, 0xfb);
+    private static final Color EDGE = new Color(0xe3, 0xe6, 0xea);
     private static final Color ACCENT = new Color(0x13, 0x70, 0xf3);
+    private static final Color SHIMMER = new Color(0x6a, 0xa6, 0xf8);
     private static final Color TEXT = new Color(0x34, 0x3d, 0x4a);
     private static final Color GRAY = new Color(0x73, 0x73, 0x73);
+    private static final Color FAINT = new Color(0x8c, 0x8c, 0x8c);
     private static final Color TRACK = new Color(0xe6, 0xe8, 0xeb);
     private static final String UI_FONT = uiFontFamily();
     private static final Font FONT_LOGO = new Font(UI_FONT, Font.BOLD, 20);
@@ -37,22 +47,44 @@ public final class StartupWindow {
 
     private final Window window;
     private final Panel panel;
+    // Whole card is composed off screen, painting only blits it.
+    private final BufferedImage frame;
+    private final Image logo;
+    private final FontMetrics fmStatus;
+    private final FontMetrics fmPct;
     private final long openedAt = System.currentTimeMillis();
+    private Timer timer;
+
     // AWT 文案创建时取语言
     private volatile String status = Lang.t("准备 TCL 启动器中…");
     private volatile String detail = "";
-    private volatile int percent = -1;
+    private volatile int target = -1;
+    private volatile boolean creep;
     private volatile boolean closed;
-    private Thread animator;
+
+    // Animation state, only touched on the EDT.
+    private double goal;
+    private double shown;
+    private int applied = -1;
+    private boolean idle;
+    private long clock;
 
     private long downloadStartMs;
     private long downloadLastMs;
     private volatile double speedMb;
 
     private StartupWindow() {
+        frame = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB);
+        Graphics2D scratch = frame.createGraphics();
+        scratch.setFont(FONT_STATUS);
+        fmStatus = scratch.getFontMetrics();
+        scratch.setFont(FONT_PCT);
+        fmPct = scratch.getFontMetrics();
+        scratch.dispose();
+        logo = scaledLogo();
         panel = new Panel();
         window = new Window((java.awt.Frame) null);
-        window.setBackground(new Color(0, 0, 0, 0));
+        window.setBackground(CARD);
         window.add(panel);
         window.setSize(W, H);
         window.setLocationRelativeTo(null);
@@ -61,11 +93,13 @@ public final class StartupWindow {
         try {
             window.setShape(new RoundRectangle2D.Float(0, 0, W, H, 26, 26));
         } catch (Exception ignored) {
+            // square window when shaping is unavailable
         }
+        render();
         window.setVisible(true);
-        animator = new Thread(this::animate, "TCL-Startup");
-        animator.setDaemon(true);
-        animator.start();
+        timer = new Timer(FRAME_MS, e -> tick());
+        timer.setCoalesce(true);
+        timer.start();
     }
 
     public static StartupWindow open() {
@@ -84,6 +118,10 @@ public final class StartupWindow {
     private StartupWindow(boolean headless) {
         window = null;
         panel = null;
+        frame = null;
+        logo = null;
+        fmStatus = null;
+        fmPct = null;
     }
 
     public static StartupWindow none() {
@@ -97,14 +135,25 @@ public final class StartupWindow {
     public void setIndeterminate(String text) {
         status = Lang.t(text == null ? "" : text);
         detail = "";
-        percent = -1;
+        creep = false;
+        target = -1;
         repaint();
     }
 
     public void setStatus(String text, int value) {
         status = Lang.t(text == null ? "" : text);
         detail = "";
-        percent = value;
+        creep = false;
+        target = Math.max(0, Math.min(100, value));
+        repaint();
+    }
+
+    // Keeps the bar moving while another JVM finishes the handoff.
+    public void setCreep(String text) {
+        status = Lang.t(text == null ? "" : text);
+        detail = "";
+        if (target < 88) target = 88;
+        creep = true;
         repaint();
     }
 
@@ -136,13 +185,19 @@ public final class StartupWindow {
         if (speedMb > 0) d.append(String.format(java.util.Locale.ROOT, "  %.1f MB/s", speedMb));
         detail = d.toString();
         status = Lang.t(text == null ? "" : text);
-        percent = overallPercent;
+        creep = false;
+        target = overallPercent < 0 ? -1 : Math.max(0, Math.min(100, overallPercent));
         repaint();
     }
 
     public void close() {
         if (closed) return;
         closed = true;
+        Timer anim = timer;
+        if (anim != null) {
+            if (SwingUtilities.isEventDispatchThread()) anim.stop();
+            else SwingUtilities.invokeLater(anim::stop);
+        }
         if (window == null) return;
         long wait = 300 - (System.currentTimeMillis() - openedAt);
         Runnable dispose = () -> java.awt.EventQueue.invokeLater(() -> {
@@ -170,27 +225,50 @@ public final class StartupWindow {
     }
 
     private void repaint() {
-        if (panel != null && !closed) panel.repaint();
+        Panel p = panel;
+        if (p != null && !closed) p.repaint();
     }
 
-    private void animate() {
-        while (!closed) {
-            if (percent < 0 && panel != null) panel.repaint();
-            try {
-                Thread.sleep(33);
-            } catch (InterruptedException e) {
-                return;
-            }
+    // Runs on the EDT; only the frames that change anything are painted.
+    private void tick() {
+        if (closed || panel == null) return;
+        clock = System.currentTimeMillis();
+        int want = target;
+        if (want < 0) {
+            applied = -1;
+            panel.repaint();
+            return;
         }
+        if (want != applied) {
+            applied = want;
+            goal = want;
+            idle = false;
+        }
+        if (creep) goal = Math.min(99, goal + Math.max(0.06, (99 - goal) * 0.02));
+        double delta = goal - shown;
+        if (Math.abs(delta) < 0.1) {
+            shown = goal;
+            if (!idle) {
+                idle = true;
+                panel.repaint();
+            }
+            return;
+        }
+        idle = false;
+        shown += delta * 0.25;
+        panel.repaint();
     }
 
-    static void paintCard(Graphics2D g2, String text, String detail, int value, Image logo) {
+    private void render() {
+        if (frame == null) return;
+        Graphics2D g2 = frame.createGraphics();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        g2.setColor(new Color(0xfb, 0xfb, 0xfb));
-        g2.fillRoundRect(0, 0, W, H, 26, 26);
-        g2.setColor(new Color(0xe3, 0xe6, 0xea));
-        g2.drawRoundRect(0, 0, W - 1, H - 1, 26, 26);
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g2.setColor(CARD);
+        g2.fillRect(0, 0, W, H);
+        g2.setColor(EDGE);
+        g2.draw(new RoundRectangle2D.Float(0, 0, W - 1, H - 1, 26, 26));
 
         if (logo != null) {
             g2.drawImage(logo, 26, 49, 72, 72, null);
@@ -206,41 +284,66 @@ public final class StartupWindow {
         g2.setFont(FONT_TITLE);
         g2.drawString("TCraft Launcher", 116, 46);
 
+        int value = target < 0 ? -1 : (int) Math.round(shown);
         g2.setColor(GRAY);
         g2.setFont(FONT_STATUS);
-        g2.drawString(clip(text, 250, g2), 116, 75);
+        g2.drawString(clip(status, 250, fmStatus), 116, 75);
         if (value >= 0) {
             g2.setFont(FONT_PCT);
             String p = value + "%";
-            g2.drawString(p, 116 + 318 - g2.getFontMetrics().stringWidth(p), 75);
+            g2.drawString(p, 116 + 318 - fmPct.stringWidth(p), 75);
         }
         if (detail != null && !detail.isEmpty()) {
-            g2.setColor(new Color(0x8c, 0x8c, 0x8c));
+            g2.setColor(FAINT);
             g2.setFont(FONT_PCT);
-            g2.drawString(clip(detail, 330, g2), 116, 91);
+            g2.drawString(clip(detail, 330, fmPct), 116, 91);
         }
 
         int x = 116, y = 101, w = 318, h = 8;
         g2.setColor(TRACK);
-        g2.fillRoundRect(x, y, w, h, h, h);
+        g2.fill(new RoundRectangle2D.Double(x, y, w, h, h, h));
         if (value >= 0) {
-            int fill = Math.max(0, Math.min(w, w * value / 100));
-            g2.setColor(ACCENT);
-            g2.fillRoundRect(x, y, fill, h, h, h);
+            double fill = Math.min(w, w * shown / 100.0);
+            if (fill > 0.6) {
+                g2.setColor(ACCENT);
+                g2.fill(new RoundRectangle2D.Double(x, y, fill, h, h, h));
+            }
         } else {
-            int span = 96;
-            int travel = w + span;
-            double phase = (System.currentTimeMillis() % 1400) / 1400.0;
-            int bx = x - span + (int) (travel * phase);
-            g2.setColor(new Color(0x6a, 0xa6, 0xf8));
-            g2.fillRoundRect(Math.max(x, bx), y, Math.min(span, x + w - Math.max(x, bx)), h, h, h);
+            // Sub pixel sweep: the block glides instead of stepping a pixel per frame.
+            double span = 96;
+            double phase = (clock % SHIMMER_MS) / (double) SHIMMER_MS;
+            double bx = x - span + (w + span) * phase;
+            double left = Math.max(x, bx);
+            double right = Math.min(x + w, bx + span);
+            if (right > left) {
+                g2.setColor(SHIMMER);
+                g2.fill(new RoundRectangle2D.Double(left, y, right - left, h, h, h));
+            }
+        }
+        g2.dispose();
+    }
+
+    private Image scaledLogo() {
+        try (InputStream in = StartupWindow.class.getResourceAsStream("/res/images/Splash.png")) {
+            if (in == null) return null;
+            BufferedImage src = ImageIO.read(in);
+            if (src == null) return null;
+            // 2x source stays sharp on scaled displays.
+            BufferedImage out = new BufferedImage(144, 144, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g2 = out.createGraphics();
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g2.drawImage(src, 0, 0, 144, 144, null);
+            g2.dispose();
+            return out;
+        } catch (Exception e) {
+            return null;
         }
     }
 
-    private static String clip(String text, int width, Graphics2D g2) {
-        if (text == null) return "";
-        if (g2.getFontMetrics().stringWidth(text) <= width) return text;
-        java.awt.FontMetrics fm = g2.getFontMetrics();
+    private static String clip(String text, int width, FontMetrics fm) {
+        if (text == null || fm == null) return "";
+        if (fm.stringWidth(text) <= width) return text;
         int avg = Math.max(1, fm.stringWidth(text) / text.length());
         int keep = Math.max(1, (width - fm.stringWidth("…")) / avg);
         if (keep >= text.length()) keep = text.length() - 1;
@@ -249,25 +352,18 @@ public final class StartupWindow {
 
     private final class Panel extends java.awt.Panel {
         private static final long serialVersionUID = 1L;
-        private final transient Image logo = loadLogo();
 
-        Panel() {
-            setLayout(null);
+        // No background clear: the card covers the whole window.
+        @Override
+        public void update(Graphics g) {
+            paint(g);
         }
 
         @Override
         public void paint(Graphics g) {
-            if (g instanceof Graphics2D g2) paintCard(g2, status, detail, percent, logo);
-        }
-
-        private Image loadLogo() {
-            try (InputStream in = StartupWindow.class.getResourceAsStream("/res/images/Splash.png")) {
-                if (in == null) return null;
-                BufferedImage img = ImageIO.read(in);
-                return img;
-            } catch (Exception e) {
-                return null;
-            }
+            if (frame == null) return;
+            render();
+            g.drawImage(frame, 0, 0, null);
         }
     }
 }

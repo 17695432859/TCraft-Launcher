@@ -302,7 +302,7 @@ public class PageTasks implements Page {
 
             track = new Rectangle();
             track.setHeight(6);
-            track.setFill(Color.web("#343d4a", 0.10));
+            track.setFill(Theme.dark ? Color.web("#ffffff", 0.10) : Color.web("#343d4a", 0.10));
             track.widthProperty().bind(root.widthProperty().subtract(32));
             bar = new Rectangle();
             bar.setHeight(6);

@@ -441,7 +441,7 @@ public final class Updates {
 
         VBox body = new VBox(8);
         body.setPadding(new Insets(14, 7, 0, 7));
-        Label latest = Ui.bold(Lang.tf("最新版本：v%s", clean(release.tag)), 14, Theme.accentDark);
+        Label latest = Ui.bold(Lang.tf("最新版本：v%s", clean(release.tag)), 14, Theme.accentText());
         Label now = Ui.label(Lang.tf("当前版本：v%s", clean(Build.VERSION)), 13, Theme.text);
         Label logTitle = Ui.semi(release.versions > 2
                 ? Lang.t("更新日志（仅显示最近 2 个版本）")

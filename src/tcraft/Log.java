@@ -64,7 +64,6 @@ public final class Log {
         return sb.toString();
     }
 
-    // 启动分隔并写环境信息
     public static void startSession() {
         if (!SESSION.compareAndSet(false, true)) return;
         try {
@@ -163,12 +162,10 @@ public final class Log {
         return readGroup("launcher.log", EXPORT_LIMIT);
     }
 
-    // 错误日志全文
     public static String exportErrors() {
         return readGroup("errors.log", EXPORT_LIMIT);
     }
 
-    // 全部日志按时间拼接
     public static String exportAll() {
         StringBuilder sb = new StringBuilder();
         long total = 0;

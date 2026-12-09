@@ -110,7 +110,8 @@ public final class Boot {
                     + Lang.t("请安装 64 位 Java 17 后重新运行。"), null);
             return;
         }
-        if (relaunchTuned(args)) return;
+        // Without JavaFX the JVM restarts after the download; skip that restart so the card shows at once
+        if (hasFx() && relaunchTuned(args)) return;
         if (!acquireInstanceLock()) {
             System.err.println("[TCL] 已有实例在运行，本次启动退出");
             Shell.notifyDesktop("TCraft Launcher", Lang.t("启动器已在运行，请切换到已打开的窗口。"));
@@ -138,7 +139,7 @@ public final class Boot {
                     + Lang.t("请检查网络后重试，或删除 ")
                     + Resources.home().resolve("dependencies") + Lang.t(" 再运行。"), null);
         }
-        ui.setStatus(Lang.t("正在启动主界面…"), 90);
+        ui.setCreep(Lang.t("正在启动主界面…"));
         try {
             javafx.application.Application.launch(App.class, args);
         } catch (Throwable t) {

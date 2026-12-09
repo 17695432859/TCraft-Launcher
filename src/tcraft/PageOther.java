@@ -180,11 +180,7 @@ public class PageOther implements Page {
     }
 
     private HBox headerRow(String title, String subtitle, Node action) {
-        VBox head = new VBox(5);
-        head.setAlignment(Pos.TOP_LEFT);
-        Label sub = Ui.label(subtitle, 13, Theme.text);
-        sub.setOpacity(0.55);
-        head.getChildren().addAll(Ui.bold(title, 30, Theme.text), sub);
+        VBox head = Ui.pageHead(title, subtitle);
         HBox row = new HBox(12, head);
         row.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(head, Priority.ALWAYS);
@@ -285,7 +281,7 @@ public class PageOther implements Page {
     private Hyperlink legalLink(String text, String url) {
         Hyperlink link = new Hyperlink(Lang.t(text));
         link.setFont(Theme.font(13.5));
-        link.setTextFill(Theme.accentDark);
+        link.setTextFill(Theme.accentText());
         link.setStyle("-fx-padding: 0; -fx-border-color: transparent; -fx-underline: true;");
         link.setOnAction(e -> openUrl(url));
         return link;

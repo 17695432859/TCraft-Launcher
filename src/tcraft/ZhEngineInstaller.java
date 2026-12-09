@@ -330,10 +330,10 @@ public final class ZhEngineInstaller {
         String title = error != null ? Lang.t("中文搜索引擎")
                 : missing ? Lang.t("您使用的是中文")
                 : update ? Lang.t("更新中文引擎") : Lang.t("下载中文搜索引擎");
-        Label t = Ui.semi(title, 23, error != null ? Theme.red : Theme.accentDark);
+        Label t = Ui.semi(title, 23, error != null ? Theme.red : Theme.accentText());
         t.setPadding(new Insets(0, 70, 9, 7));
         t.setWrapText(true);
-        Region line = Ui.line(error != null ? Theme.red : Theme.accentDark, 2);
+        Region line = Ui.line(error != null ? Theme.red : Theme.accentText(), 2);
         line.setMaxWidth(Double.MAX_VALUE);
 
         String intro;

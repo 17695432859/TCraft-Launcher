@@ -65,10 +65,10 @@ public final class Dialogs {
         card.setMinWidth(400);
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label t = Ui.semi(title, 23, warn ? Theme.red : Theme.accentDark);
+        Label t = Ui.semi(title, 23, warn ? Theme.red : Theme.accentText());
         t.setPadding(new Insets(0, 70, 9, 7));
         t.setWrapText(true);
-        Region line = Ui.line(warn ? Theme.red : Theme.accentDark, 2);
+        Region line = Ui.line(warn ? Theme.red : Theme.accentText(), 2);
         line.setMaxWidth(Double.MAX_VALUE);
         Label body = Ui.label(message, 15, Theme.text);
         body.setWrapText(true);
@@ -111,7 +111,7 @@ public final class Dialogs {
         card.setMinWidth(en ? 440 : 400);
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label t = Ui.semi(title, 23, Theme.accentDark);
+        Label t = Ui.semi(title, 23, Theme.accentText());
         t.setPadding(new Insets(0, 70, 9, 7));
         Region line = Ui.line(Theme.accentDark, 2);
         line.setMaxWidth(Double.MAX_VALUE);
@@ -151,7 +151,7 @@ public final class Dialogs {
         card.setMinWidth(en ? 460 : 400);
         card.setBackground(Ui.fill(Theme.dialogBg, 7));
         card.setEffect(Theme.shadow(20, 4, 0.8, Theme.text));
-        Label t = Ui.semi(title, 23, Theme.accentDark);
+        Label t = Ui.semi(title, 23, Theme.accentText());
         t.setPadding(new Insets(0, 70, 9, 7));
         Region line = Ui.line(Theme.accentDark, 2);
         line.setMaxWidth(Double.MAX_VALUE);
@@ -205,7 +205,7 @@ public final class Dialogs {
                 change -> change.getControlNewText().length() <= 60 ? change : null));
         HBox.setHgrow(name, Priority.ALWAYS);
         VBox.setMargin(nameRow, new Insets(0, 0, 12, 0));
-        Label purchase = Ui.label("购买 Minecraft", 14, Theme.accentDark);
+        Label purchase = Ui.label("购买 Minecraft", 14, Theme.accentText());
         purchase.setCursor(javafx.scene.Cursor.HAND);
         purchase.setOnMouseClicked(e -> {
             try {
@@ -254,9 +254,9 @@ public final class Dialogs {
                               java.util.function.IntConsumer onOk) {
         VBox card = msgCard(title);
         Label t = (Label) card.getChildren().get(0);
-        t.setTextFill(isWarn ? Theme.red : Theme.accentDark);
+        t.setTextFill(isWarn ? Theme.red : Theme.accentText());
         Region line = (Region) card.getChildren().get(1);
-        line.setBackground(Ui.fill(isWarn ? Theme.red : Theme.accentDark, 0));
+        line.setBackground(Ui.fill(isWarn ? Theme.red : Theme.accentText(), 0));
         VBox rows = new VBox(2);
         rows.setPadding(new Insets(15, 0, 6, 0));
         final int[] selected = {-1};
@@ -321,7 +321,7 @@ public final class Dialogs {
                 + Lang.t("授权后启动器会自动继续。"), 13, Theme.gray2), wrapWidth);
         hint.setLineSpacing(3);
 
-        Label code = Ui.bold("获取中…", 24, Theme.accentDark);
+        Label code = Ui.bold("获取中…", 24, Theme.accentText());
         Label copyHint = Ui.label("点击复制代码", 12, Theme.gray2);
         copyHint.setOpacity(0.7);
         VBox codeBox = new VBox(2, code, copyHint);
@@ -682,7 +682,7 @@ public final class Dialogs {
         password.setPromptText(Lang.t("密码"));
         password.setFont(Theme.font(13));
         password.setPrefHeight(32);
-        Label link = Ui.label("注册账号", 12, Theme.accentDark);
+        Label link = Ui.label("注册账号", 12, Theme.accentText());
         link.setCursor(javafx.scene.Cursor.HAND);
         link.setOnMouseClicked(e -> {
             boolean hasName = email.getText() != null && !email.getText().trim().isEmpty();
@@ -950,7 +950,7 @@ public final class Dialogs {
         for (java.util.Map.Entry<String, java.util.List<Data.Account>> group : groups.entrySet()) {
             List<Data.Account> accounts = group.getValue();
             if (accounts.isEmpty()) continue;
-            Label header = Ui.semi(platformLabel(group.getKey()), 12, Theme.accentDark);
+            Label header = Ui.semi(platformLabel(group.getKey()), 12, Theme.accentText());
             header.setPadding(new Insets(count == 0 ? 0 : 8, 0, 2, 2));
             list.getChildren().add(header);
             for (Data.Account a : accounts) {

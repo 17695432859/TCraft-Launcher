@@ -98,7 +98,6 @@ final class Io {
         if (e != null) throw new IOException(e);
     }
 
-    // Deletes regular files directly inside dir and returns how many were removed.
     static int clearFiles(Path dir) throws IOException {
         int removed = 0;
         if (!Files.isDirectory(dir) || Files.isSymbolicLink(dir)) return 0;

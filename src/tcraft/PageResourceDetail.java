@@ -100,10 +100,10 @@ public class PageResourceDetail implements Page {
         VBox.setMargin(intro, new Insets(0, 0, 15, 0));
         page.getChildren().add(intro);
 
-        hintAlternativeText = Ui.label("", 12.5, Color.web("#1c5aa8"));
+        hintAlternativeText = Ui.label("", 12.5, Theme.dark ? Theme.accentLight : Color.web("#1c5aa8"));
         hintAlternativeText.setWrapText(true);
         hintAlternative = Ui.hint("", 0);
-        hintAlternative.getChildren().setAll(Theme.icon("info", 16, Color.web("#1c5aa8")), hintAlternativeText);
+        hintAlternative.getChildren().setAll(Theme.icon("info", 16, Theme.dark ? Theme.accentLight : Color.web("#1c5aa8")), hintAlternativeText);
         hintAlternative.setCursor(Cursor.HAND);
         hintAlternative.setOnMouseClicked(e -> hintAlternativeClick());
         hintAlternative.setManaged(false);
@@ -274,7 +274,7 @@ public class PageResourceDetail implements Page {
         err.setAlignment(Pos.CENTER);
         err.setPadding(new Insets(30, 20, 30, 20));
         err.setMaxWidth(470);
-        err.getChildren().add(Theme.icon("triangle-alert", 34, Color.web("#9a6512")));
+        err.getChildren().add(Theme.icon("triangle-alert", 34, Theme.dark ? Theme.orange : Color.web("#9a6512")));
         Label msg = Ui.label(Lang.t("获取版本列表失败：") + loadError, 13, Theme.text);
         msg.setWrapText(true);
         msg.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
@@ -656,7 +656,7 @@ public class PageResourceDetail implements Page {
     private Node releaseIcon(int type) {
         return switch (type) {
             case 0 -> Theme.icon("circle-check", 17, Color.web("#1f7a45"));
-            case 1 -> Theme.icon("flask-conical", 17, Color.web("#9a6512"));
+            case 1 -> Theme.icon("flask-conical", 17, Theme.dark ? Theme.orange : Color.web("#9a6512"));
             default -> Theme.icon("flask-conical", 17, Color.web("#a52a2a"));
         };
     }

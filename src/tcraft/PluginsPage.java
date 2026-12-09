@@ -465,7 +465,7 @@ public final class PluginsPage {
         card.setMaxWidth(width);
         card.setBackground(Ui.fill(Theme.dialogBg, 9));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label t = Ui.semi(title, 22, Theme.accentDark);
+        Label t = Ui.semi(title, 22, Theme.accentText());
         Region line = Ui.line(Theme.accentDark, 2);
         line.setMaxWidth(Double.MAX_VALUE);
         VBox.setMargin(line, new Insets(8, 0, 12, 0));
@@ -487,11 +487,6 @@ public final class PluginsPage {
     }
 
     private static void header(VBox page, String title, String subtitle) {
-        VBox head = new VBox(5);
-        Label sub = Ui.label(subtitle, 13, Theme.text);
-        sub.setOpacity(0.55);
-        head.getChildren().addAll(Ui.bold(title, 30, Theme.text), sub);
-        VBox.setMargin(head, new Insets(0, 0, 18, 0));
-        page.getChildren().add(head);
+        Ui.pageHeader(page, title, subtitle, 18);
     }
 }

@@ -137,10 +137,8 @@ public final class MsAuth {
         return refresh(refreshToken, null);
     }
 
-    /**
-     * onRotated receives the new refresh token before the Xbox/Minecraft steps run,
-     * so a rotated token is persisted even if those later calls fail.
-     */
+    // onRotated receives the new refresh token before the Xbox/Minecraft steps run,
+    // so a rotated token is persisted even if those later calls fail.
     public static Result refresh(String refreshToken,
                                  Consumer<String> onRotated) throws Exception {
         if (!available()) throw new Exception(Lang.t("这个版本没有内置微软登录凭据"));

@@ -40,7 +40,7 @@ public final class Legal {
         card.setBackground(Ui.fill(Theme.dialogBg, 8));
         card.setEffect(Theme.shadow(24, 4, 0.34, Theme.text));
 
-        Label title = Ui.semi(Lang.t("欢迎使用 TCraft Launcher"), 24, Theme.accentDark);
+        Label title = Ui.semi(Lang.t("欢迎使用 TCraft Launcher"), 24, Theme.accentText());
         title.setWrapText(true);
         Region line = Ui.line(Theme.accentDark, 2);
         line.setMaxWidth(Double.MAX_VALUE);
@@ -84,7 +84,7 @@ public final class Legal {
     private static Hyperlink link(String text, String url, MainWindow win) {
         Hyperlink link = new Hyperlink(Lang.t(text));
         link.setFont(Theme.font(14));
-        link.setTextFill(Theme.accentDark);
+        link.setTextFill(Theme.accentText());
         link.setCursor(Cursor.HAND);
         link.setStyle("-fx-padding: 0; -fx-border-color: transparent; -fx-underline: true;");
         link.setOnAction(e -> {

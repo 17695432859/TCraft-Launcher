@@ -230,6 +230,7 @@ public final class MainWindow {
         Theme.onCssReload(() -> {
             URL u = Theme.css();
             if (u != null) scene.getStylesheets().setAll(u.toExternalForm());
+            applyWindowRadius();
             applyBackground();
             refreshTitleBar();
         });
@@ -877,7 +878,6 @@ public final class MainWindow {
         playVideo();
     }
 
-    // 预加载下一张
     private void preloadNext() {
         if (vidPlaylist.size() < 2) return;
         Path next = vidPlaylist.get(Math.floorMod(vidIndex + 1, vidPlaylist.size()));
@@ -1073,7 +1073,7 @@ public final class MainWindow {
         frame.setMinSize(0, 0);
         Region shadowPlate = new Region();
         frameShadowPlate = shadowPlate;
-        shadowPlate.setBackground(Ui.fill(Color.WHITE, windowRadius()));
+        shadowPlate.setBackground(Ui.fill(windowPlateColor(), windowRadius()));
         shadowPlate.setEffect(Theme.shadow(22, 6, 0.35, Color.web("#2a3240")));
         // 阴影常驻缓存会多占一块窗口大小的渲染面，交给 Prism 按脏区重绘
         shadowPlate.setCache(false);
@@ -1148,9 +1148,14 @@ public final class MainWindow {
         return Math.max(0, data.getInt("UiWindowRadius", 6));
     }
 
+    // Plate behind the rounded window; shows through the transparent corners
+    private static Color windowPlateColor() {
+        return Theme.dark ? Color.web("#161b22") : Color.WHITE;
+    }
+
     public void applyWindowRadius() {
         double r = windowRadius();
-        if (frameShadowPlate != null) frameShadowPlate.setBackground(Ui.fill(Color.WHITE, r));
+        if (frameShadowPlate != null) frameShadowPlate.setBackground(Ui.fill(windowPlateColor(), r));
         if (frameClip != null) {
             frameClip.setArcWidth(r * 2);
             frameClip.setArcHeight(r * 2);
@@ -1208,7 +1213,9 @@ public final class MainWindow {
         }
         bgRect.setFill(show ? backgroundPaint(img, w, h, data.getInt("UiBackgroundSuit", 0)) : null);
         if (cover != null) {
-            cover.setFill(show ? Color.web("#ffffff", 150 / 255.0) : Color.web("#ffffff", 241 / 255.0));
+            cover.setFill(show
+                    ? (Theme.dark ? Color.web("#0f1318", 168 / 255.0) : Color.web("#ffffff", 150 / 255.0))
+                    : (Theme.dark ? Color.web("#151a21") : Color.web("#ffffff", 241 / 255.0)));
         }
         if (vidBack != null) vidBack.setOpacity(alpha);
         applyPanelBackground();
@@ -1282,22 +1289,26 @@ public final class MainWindow {
     }
 
     private Color panelGradAccent;
+    private boolean panelGradDark;
     private LinearGradient panelGradCache;
 
     private void applyPanelBackground() {
         if (body == null) return;
         if (!data.getBool("UiBackgroundColorful", true)) {
-            body.setBackground(new Background(new BackgroundFill(Color.web("#f5f5f5"), CornerRadii.EMPTY, Insets.EMPTY)));
+            Color solid = Theme.dark ? Color.web("#151a21") : Color.web("#f5f5f5");
+            body.setBackground(new Background(new BackgroundFill(solid, CornerRadii.EMPTY, Insets.EMPTY)));
             return;
         }
         // 按 accent 缓存渐变
-        if (panelGradCache == null || panelGradAccent != Theme.accent) {
+        if (panelGradCache == null || panelGradAccent != Theme.accent || panelGradDark != Theme.dark) {
             double hue = Theme.accent.getHue(), sat = Theme.accent.getSaturation() * 0.8;
             panelGradAccent = Theme.accent;
+            panelGradDark = Theme.dark;
+            double lift = Theme.dark ? 15 : 91;
             panelGradCache = new LinearGradient(0.9, 0, 0.1, 1, true, CycleMethod.NO_CYCLE,
-                    new Stop(0, Theme.hsl(hue - 15, sat * 100, 91)),
-                    new Stop(0.4, Theme.hsl(hue, sat * 100, 91)),
-                    new Stop(1, Theme.hsl(hue + 15, sat * 100, 91)));
+                    new Stop(0, Theme.hsl(hue - 15, sat * 100, lift)),
+                    new Stop(0.4, Theme.hsl(hue, sat * 100, Theme.dark ? lift - 3 : lift)),
+                    new Stop(1, Theme.hsl(hue + 15, sat * 100, Theme.dark ? lift + 1 : lift)));
         }
         body.setBackground(new Background(new BackgroundFill(
                 panelGradCache, CornerRadii.EMPTY, Insets.EMPTY)));
@@ -1917,7 +1928,6 @@ public final class MainWindow {
         applyNav(key);
     }
 
-    // 插件变动后刷新界面
     public void onPluginsChanged() {
         if (!javafx.application.Platform.isFxApplicationThread()) {
             javafx.application.Platform.runLater(this::onPluginsChanged);
@@ -2972,7 +2982,7 @@ public final class MainWindow {
                 icon = "circle-help";
             }
         }
-        card.setBackground(Ui.fill(Color.web("#ffffff", 0.97), 8));
+        card.setBackground(Ui.fill(Theme.popoverBg(), 8));
         card.setBorder(new Border(new BorderStroke(Theme.gray6,
                 BorderStrokeStyle.SOLID, new CornerRadii(8, 8, 0, 0, false),
                 new BorderWidths(1))));
@@ -3126,7 +3136,6 @@ public final class MainWindow {
         }
     }
 
-    // 清理过期 toast
     private void startToastWatchdog() {
         if (toastWatchdog != null) toastWatchdog.stop();
         toastWatchdog = new javafx.animation.Timeline(
@@ -3712,7 +3721,6 @@ public final class MainWindow {
         langPopup = Ui.menuCard(anchor, rows);
     }
 
-    // 字体族按系统选
     private void applyRootFont() {
         root.setStyle("-fx-background-color: transparent; -fx-font-family: '" + Theme.fontFamily() + "';");
     }
@@ -3940,7 +3948,7 @@ public final class MainWindow {
         maskIn.play();
 
         launchPanel = new BorderPane();
-        launchPanel.setBackground(Ui.fill(Color.web("#FBFBFB"), 0));
+        launchPanel.setBackground(Ui.fill(Theme.panelBg(), 0));
         launchPanel.setBorder(new Border(new BorderStroke(Theme.gray3, BorderStrokeStyle.SOLID, CornerRadii.EMPTY,
                 new BorderWidths(0, 1, 0, 0))));
         launchPanel.setPrefWidth(364);
@@ -4075,7 +4083,7 @@ public final class MainWindow {
         title.setOpacity(0.5);
         title.setPadding(new Insets(0, 8, 0, 8));
         // 标题底色盖住边框 形成缺口
-        title.setBackground(Ui.fill(Color.web("#FBFBFB"), 0));
+        title.setBackground(Ui.fill(Theme.panelBg(), 0));
         title.setTranslateY(-8);
         StackPane.setAlignment(title, Pos.TOP_CENTER);
         Label text = Ui.label(randomHint(), 12.5, Theme.text);

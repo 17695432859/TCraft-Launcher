@@ -279,7 +279,7 @@ public final class Resources {
             Files.createDirectories(target.getParent());
             // Unique temp so two launcher processes cannot write the same file
             tmp = Files.createTempFile(target.getParent(), "webp-", ".part");
-            ui.setStatus(Lang.t("正在下载 WebP 解码库…"), 88);
+            ui.setStatus(Lang.t("正在下载 WebP 解码库…"), 94);
             String[] urls = {
                     "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/org/glavo/webp/0.2.0/webp-0.2.0.jar",
                     "https://repo1.maven.org/maven2/org/glavo/webp/0.2.0/webp-0.2.0.jar"
@@ -343,7 +343,7 @@ public final class Resources {
             Path rt = ensureJavaFx(ui);
             // WebP 只是可选解码库 失败不能拦 JavaFX 重启
             ensureWebp(ui);
-            ui.setStatus(Lang.t("正在启动主界面…"), 95);
+            ui.setCreep(Lang.t("正在启动主界面…"));
             relaunch(jar(), rt, platform(), args);
         } else {
             // 已有 JavaFX 直接起 WebP 不在 classpath 或运行库不全时重拉
@@ -351,11 +351,11 @@ public final class Resources {
             if (deployedReady && (webpReady || (!webpOnClasspath()
                     && !Boolean.getBoolean("tcl.webpRetry")
                     && Files.isRegularFile(webpJar())))) {
-                ui.setStatus(Lang.t("正在启动主界面…"), 95);
+                ui.setCreep(Lang.t("正在启动主界面…"));
                 relaunchBuiltin(jar(), args);
             }
         }
-        ui.setStatus(Lang.t("正在启动主界面…"), 90);
+        ui.setCreep(Lang.t("正在启动主界面…"));
     }
 
     public static Path iconFile(String name) {
@@ -652,15 +652,12 @@ public final class Resources {
             Files.deleteIfExists(dir.resolve(jarName(module, classifier, version)));
         }
 
-        for (int i = 0; i < JFX_MODULES.length; i++) {
-            String module = JFX_MODULES[i];
+        List<String> missing = new ArrayList<>();
+        for (String module : JFX_MODULES) {
             Path target = dir.resolve(jarName(module, classifier, version));
-            if (Files.isRegularFile(target) && Files.size(target) > 0) continue;
-            int base = 20 + i * 70 / JFX_MODULES.length;
-            int span = 70 / JFX_MODULES.length;
-            downloadArtifact(module, classifier, version, target, ui, base, span,
-                    i + 1, JFX_MODULES.length);
+            if (!Files.isRegularFile(target) || Files.size(target) == 0) missing.add(module);
         }
+        if (!missing.isEmpty()) downloadModules(dir, missing, classifier, version, ui);
         ui.setStatus(Lang.t("正在解压运行库…"), 92);
         extractAllNatives(dir, classifier, version);
         Files.writeString(ready, marker);
@@ -678,7 +675,9 @@ public final class Resources {
             for (Path p : stream) {
                 String name = p.getFileName().toString();
                 if (name.endsWith(".part")) {
-                    Files.deleteIfExists(p);
+                    // Keep the partial file of this version so a retry resumes.
+                    String base = name.substring(0, name.length() - ".part".length());
+                    if (!keep.contains(base)) Files.deleteIfExists(p);
                 } else if (name.startsWith("javafx-") && name.endsWith(".jar")
                         && !keep.contains(name)) {
                     Files.deleteIfExists(p);
@@ -794,44 +793,158 @@ public final class Resources {
         return false;
     }
 
+    // Four jars come from one host, so serial downloads just add up the wait.
+    private static void downloadModules(Path dir, List<String> modules, String classifier, String version,
+                                        StartupWindow ui) throws Exception {
+        int count = modules.size();
+        String label = Lang.t("正在下载 JavaFX 运行库…");
+        ui.setStatus(label, 20);
+        BatchProgress batch = new BatchProgress(ui, count, 20, 70, label);
+        java.util.concurrent.atomic.AtomicReference<Exception> failure =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            final int index = i;
+            final String module = modules.get(i);
+            Thread t = new Thread(() -> {
+                try {
+                    downloadArtifact(module, classifier, version,
+                            dir.resolve(jarName(module, classifier, version)), batch, index);
+                } catch (Exception e) {
+                    failure.compareAndSet(null, e);
+                }
+            }, "TCL-JFX-" + module);
+            t.setDaemon(true);
+            threads.add(t);
+            t.start();
+        }
+        for (Thread t : threads) t.join();
+        Exception error = failure.get();
+        if (error != null) throw error;
+    }
+
+    // Shared progress for parallel downloads; the bar shows summed bytes.
+    private static final class BatchProgress {
+        private final StartupWindow ui;
+        private final long[] done;
+        private final long[] total;
+        private final int base;
+        private final int span;
+        private final String label;
+        private long lastPublish;
+        private int lastPercent;
+
+        BatchProgress(StartupWindow ui, int count, int base, int span, String label) {
+            this.ui = ui;
+            this.done = new long[count];
+            this.total = new long[count];
+            this.base = base;
+            this.span = span;
+            this.label = label;
+        }
+
+        synchronized void bytes(int index, long doneBytes, long totalBytes) {
+            if (index >= 0 && index < done.length) {
+                done[index] = doneBytes;
+                if (totalBytes > 0) total[index] = totalBytes;
+            }
+            long now = System.currentTimeMillis();
+            if (now - lastPublish < 80) return;
+            lastPublish = now;
+            publish();
+        }
+
+        private void publish() {
+            long sumDone = 0;
+            long sumTotal = 0;
+            for (int i = 0; i < done.length; i++) {
+                sumDone += done[i];
+                sumTotal += total[i];
+            }
+            if (sumTotal <= 0) return;
+            int p = base + (int) Math.min(span, sumDone * span / sumTotal);
+            // Later Content-Length makes the ratio dip; keep the bar from going back.
+            if (p < lastPercent) p = lastPercent;
+            lastPercent = p;
+            ui.setDownload(label, sumDone, sumTotal, p);
+        }
+    }
+
+    private static final String[] REPOS = {
+            "https://mirrors.cloud.tencent.com/nexus/repository/maven-public",
+            "https://maven.aliyun.com/repository/public",
+            "https://repo1.maven.org/maven2"
+    };
+    // A repo that timed out once is skipped for the rest of this run.
+    private static final java.util.Set<String> DEAD_REPOS =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private static void downloadArtifact(String module, String classifier, String version, Path target,
-                                         StartupWindow ui, int base, int span, int index, int total) throws Exception {
+                                         BatchProgress batch, int index) throws Exception {
         List<String> repos = new ArrayList<>();
-        repos.add("https://mirrors.cloud.tencent.com/nexus/repository/maven-public");
-        repos.add("https://repo1.maven.org/maven2");
+        for (String repo : REPOS) {
+            if (!DEAD_REPOS.contains(repo)) repos.add(repo);
+        }
+        if (repos.isEmpty()) repos.addAll(Arrays.asList(REPOS));
 
         Exception last = null;
         for (String repo : repos) {
             String url = repo + "/org/openjfx/javafx-" + module + "/" + version + "/"
                     + jarName(module, classifier, version);
             try {
-                download(url, target, ui,
-                        Lang.tf("正在下载 JavaFX %s（%d/%d）", module, index, total), base, span);
+                download(url, target, batch, index);
                 return;
             } catch (Exception e) {
                 last = e;
+                if (unusableRepo(e)) DEAD_REPOS.add(repo);
             }
         }
         throw new IOException(Lang.tf("%s 下载失败", "JavaFX " + module), last);
     }
 
-    private static void download(String url, Path target, StartupWindow ui, String label,
-                                 int base, int span) throws Exception {
+    private static boolean unusableRepo(Exception e) {
+        if (e instanceof java.net.ConnectException || e instanceof java.net.SocketTimeoutException) return true;
+        String msg = e.getMessage();
+        return msg != null && msg.startsWith("HTTP ");
+    }
+
+    private static void download(String url, Path target, BatchProgress batch, int index) throws Exception {
         Path tmp = target.resolveSibling(target.getFileName() + ".part");
-        // 连接阶段无进度 先切不确定态
-        ui.setIndeterminate(label + Lang.t(" · 连接中…"));
+        long have = 0;
+        try {
+            if (Files.isRegularFile(tmp)) have = Files.size(tmp);
+        } catch (Exception ignored) {
+            have = 0;
+        }
         HttpURLConnection c = (HttpURLConnection) java.net.URI.create(url).toURL().openConnection();
-        c.setConnectTimeout(12000);
-        c.setReadTimeout(45000);
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(20000);
         c.setInstanceFollowRedirects(true);
         c.setRequestProperty("User-Agent", "TCraftLauncher");
+        // Resume the .part left by an interrupted download
+        if (have > 0) c.setRequestProperty("Range", "bytes=" + have + "-");
         try {
             int code = c.getResponseCode();
-            if (code != 200) throw new IOException("HTTP " + code);
+            if (code == 416) {
+                // A longer local .part is corrupt, drop it; not a mirror fault
+                Files.deleteIfExists(tmp);
+                throw new IOException("stale part");
+            }
+            boolean resume = code == 206 && have > 0;
+            if (code != 200 && !resume) throw new IOException("HTTP " + code);
             long total = c.getContentLengthLong();
-            long done = 0;
+            if (total > 0 && resume) total += have;
+            long done = resume ? have : 0;
+            // Fetch the checksum in parallel so it does not add to the wait
+            java.util.concurrent.CompletableFuture<String> sum = new java.util.concurrent.CompletableFuture<>();
+            Thread sha = new Thread(() -> sum.complete(fetchText(url + ".sha1")), "TCL-JFX-Sum");
+            sha.setDaemon(true);
+            sha.start();
             long lastUi = 0;
-            try (InputStream in = c.getInputStream(); OutputStream out = Files.newOutputStream(tmp)) {
+            try (InputStream in = c.getInputStream();
+                 OutputStream out = resume
+                         ? Files.newOutputStream(tmp, java.nio.file.StandardOpenOption.APPEND)
+                         : Files.newOutputStream(tmp)) {
                 byte[] buf = new byte[65536];
                 int n;
                 while ((n = in.read(buf)) > 0) {
@@ -841,18 +954,13 @@ public final class Resources {
                     long now = System.currentTimeMillis();
                     if (now - lastUi > 80) {
                         lastUi = now;
-                        if (total > 0) {
-                            int p = base + (int) Math.min(span, done * span / total);
-                            ui.setDownload(label, done, total, p);
-                        } else {
-                            ui.setIndeterminate(label + Lang.t(" · 已下载 ")
-                                    + String.format(java.util.Locale.ROOT, "%.1f MB", done / 1048576.0));
-                        }
+                        batch.bytes(index, done, total);
                     }
                 }
             }
+            batch.bytes(index, done, total);
+            String expected = sum.get(15, java.util.concurrent.TimeUnit.SECONDS);
             // 无 .sha1 视为坏源换仓 无校验不落盘
-            String expected = fetchText(url + ".sha1");
             if (expected == null) throw new IOException(Lang.t("拿不到 .sha1 校验值：") + url);
             String actual = sha1(tmp);
             if (!actual.equalsIgnoreCase(expected)) {
@@ -862,7 +970,6 @@ public final class Resources {
             Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             c.disconnect();
-            Files.deleteIfExists(tmp);
         }
     }
 

@@ -58,7 +58,7 @@ public final class ImportPanel extends StackPane {
         mask.heightProperty().bind(heightProperty());
         mask.setOnMouseClicked(javafx.scene.input.MouseEvent::consume);
 
-        panel.setBackground(Ui.fill(Color.web("#FBFBFB"), 0));
+        panel.setBackground(Ui.fill(Theme.panelBg(), 0));
         panel.setBorder(new javafx.scene.layout.Border(new javafx.scene.layout.BorderStroke(
                 Theme.gray3, javafx.scene.layout.BorderStrokeStyle.SOLID, javafx.scene.layout.CornerRadii.EMPTY,
                 new javafx.scene.layout.BorderWidths(0, 1, 0, 0))));

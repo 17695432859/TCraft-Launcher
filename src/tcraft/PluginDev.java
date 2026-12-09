@@ -464,7 +464,7 @@ final class PluginDev {
             line.setAlignment(Pos.CENTER_LEFT);
             Label key = Ui.semi(row[0], 12.5, Theme.text);
             key.setMinWidth(44);
-            Label api = Ui.label(row[1], 12, Theme.accentDark);
+            Label api = Ui.label(row[1], 12, Theme.accentText());
             api.setMinWidth(120);
             Label desc = Ui.label(row[2], 11.5, Theme.gray2);
             desc.setWrapText(true);

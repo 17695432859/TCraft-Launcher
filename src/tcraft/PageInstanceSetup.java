@@ -212,12 +212,7 @@ public class PageInstanceSetup implements Page {
     }
 
     private void header(VBox page, String title, String subtitle) {
-        VBox h = new VBox(5);
-        Label sub = Ui.label(subtitle, 13, Theme.text);
-        sub.setOpacity(0.55);
-        h.getChildren().addAll(Ui.bold(title, 30, Theme.text), sub);
-        VBox.setMargin(h, new Insets(0, 0, 18, 0));
-        page.getChildren().add(h);
+        Ui.pageHeader(page, title, subtitle, 18);
     }
 
     private Ui.Card addCard(VBox page, String title) {
@@ -746,7 +741,7 @@ public class PageInstanceSetup implements Page {
             }
             case 1 -> {
                 Ui.SliderBar slider = Ui.sliderBar(0, Math.max(max - min, 1), toSlider(min, max, percent, optionValues.get(key)));
-                Label valText = Ui.label(displayValue(min, percent, slider.getValue()), 13, Theme.accentDark);
+                Label valText = Ui.label(displayValue(min, percent, slider.getValue()), 13, Theme.accentText());
                 valText.setMinWidth(90);
                 valText.setAlignment(Pos.CENTER_RIGHT);
                 slider.setOnChanged(v -> {
@@ -2577,7 +2572,7 @@ public class PageInstanceSetup implements Page {
         card.setPrefWidth(470);
         card.setBackground(Ui.fill(Theme.dialogBg, 12));
         card.setEffect(Theme.shadow(22, 4, 0.32, Theme.text));
-        Label title = Ui.semi("世界详情", 18, Theme.accentDark);
+        Label title = Ui.semi("世界详情", 18, Theme.accentText());
         Label path = Ui.label(save.getFileName().toString(), 12, Theme.gray2);
         VBox rows = new VBox(8);
         try {
@@ -3223,7 +3218,7 @@ public class PageInstanceSetup implements Page {
             iv.setPreserveRatio(true);
             iconHost.getChildren().add(iv);
         } else {
-            iconHost.getChildren().add(Theme.icon("server", 32, Theme.accentDark));
+            iconHost.getChildren().add(Theme.icon("server", 32, Theme.accentText()));
         }
         VBox info = new VBox(3);
         info.setAlignment(Pos.CENTER_LEFT);
