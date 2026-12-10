@@ -27,6 +27,8 @@
 
     const pcTab = document.getElementById('dlPc');
     const androidTab = document.getElementById('dlAndroid');
+    const seg = pcTab ? pcTab.closest('.dl-seg') : null;
+    const panel = modal.querySelector('.dl-panel');
     const nodeSelect = document.getElementById('dlNode');
     const testBtn = document.getElementById('dlTest');
     const title = document.getElementById('dlTitle');
@@ -42,6 +44,9 @@
     let releaseChannel = null;
     let assetBase = '';
     let requestId = 0;
+    let segPlaced = false;
+    let switching = false;
+    let notesAnim = null;
     const cache = new Map();
 
     function detectDevice() {
@@ -231,7 +236,7 @@
         meta.textContent = [date, android ? '测试版' : '正式版'].filter(Boolean).join(' · ');
         setMarkdown(release.body || '暂无更新说明。');
         notes.hidden = false;
-        notes.open = false;
+        resetNotes();
         copyBtn.disabled = false;
         copyBtn.textContent = '复制版本';
         assetsBox.replaceChildren();
@@ -265,6 +270,9 @@
                 : '暂无可下载文件。';
             assetsBox.appendChild(empty);
         }
+
+        if (panel) panel.classList.remove('loading');
+        switching = false;
     }
 
     async function loadNode(node) {
@@ -280,8 +288,9 @@
         meta.textContent = '';
         setLog('');
         notes.hidden = true;
-        notes.open = false;
+        resetNotes();
         assetsBox.replaceChildren();
+        if (switching && panel) panel.classList.add('loading');
 
         try {
             const result = await loadChannel(node, picked);
@@ -311,6 +320,8 @@
             link.rel = 'noopener';
             link.textContent = '前往 GitHub Releases';
             assetsBox.appendChild(link);
+            if (panel) panel.classList.remove('loading');
+            switching = false;
         }
     }
 
@@ -329,42 +340,134 @@
         channel = ch;
         pcTab.setAttribute('aria-pressed', String(ch === 'pc'));
         androidTab.setAttribute('aria-pressed', String(ch === 'android'));
+        placeSeg(ch);
         testBtn.disabled = false;
         testBtn.textContent = '测速';
         buildNodes();
         if (load) loadNode(NODES[0]);
     }
 
+    // Slides the selection pill; the first placement after opening snaps without motion.
+    function placeSeg(ch) {
+        if (!seg) return;
+        const target = ch === 'android' ? 'android' : 'pc';
+        if (segPlaced) {
+            seg.dataset.active = target;
+            return;
+        }
+        seg.classList.add('no-anim');
+        seg.dataset.active = target;
+        segPlaced = true;
+        requestAnimationFrame(() => seg.classList.remove('no-anim'));
+    }
+
     function prefersReducedMotion() {
         return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     }
 
+    // <details> flips instantly, so expand by measuring the log and animating its height.
+    function toggleNotes() {
+        const body = notes ? notes.querySelector('.dl-log') : null;
+        if (!body) return;
+        const open = !notes.open;
+
+        if (notesAnim) {
+            notesAnim.cancel();
+            notesAnim = null;
+        }
+        if (prefersReducedMotion()) {
+            notes.open = open;
+            return;
+        }
+
+        if (open) notes.open = true;
+        const height = body.getBoundingClientRect().height;
+
+        const anim = body.animate(open
+            ? [{ height: '0px', opacity: 0 }, { height: height + 'px', opacity: 1 }]
+            : [{ height: height + 'px', opacity: 1 }, { height: '0px', opacity: 0 }], {
+            duration: open ? 280 : 220,
+            easing: open ? 'cubic-bezier(.34, .35, .2, 1)' : 'cubic-bezier(.4, 0, .2, 1)',
+            fill: 'both'
+        });
+
+        notesAnim = anim;
+        anim.onfinish = () => {
+            if (!open) notes.open = false;
+            anim.cancel();
+            if (notesAnim === anim) notesAnim = null;
+        };
+    }
+
+    function resetNotes() {
+        if (notesAnim) {
+            notesAnim.cancel();
+            notesAnim = null;
+        }
+        if (notes) notes.open = false;
+    }
+
+    function isMobileSheet() {
+        return window.matchMedia('(max-width: 620px)').matches;
+    }
+
+    function clamp(value, min, max) {
+        return Math.min(Math.max(value, min), max);
+    }
+
+    // Center of the clicked control in viewport space.
+    function centerOf(element) {
+        if (!element || !element.getBoundingClientRect) return null;
+        const box = element.getBoundingClientRect();
+        if (!box.width && !box.height) return null;
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    }
+
+    // Pins transform-origin on the button so the scale grows out of the button.
     function playOpen(source) {
-        if (!sheet || !sheet.animate || prefersReducedMotion()) return;
+        if (!sheet) return;
+        if (!sheet.animate || prefersReducedMotion()) {
+            sheet.style.transformOrigin = '';
+            return;
+        }
 
         if (sheet.getAnimations) {
             sheet.getAnimations().forEach(animation => animation.cancel());
         }
-        const box = sheet.getBoundingClientRect();
-        const mobile = window.matchMedia('(max-width: 620px)').matches;
-        let x = 0;
-        let y = mobile ? 34 : 0;
-        let scale = mobile ? .985 : .88;
 
-        if (!mobile && source && source.getBoundingClientRect) {
-            const from = source.getBoundingClientRect();
-            x = from.left + from.width / 2 - (box.left + box.width / 2);
-            y = from.top + from.height / 2 - (box.top + box.height / 2);
-            x = Math.max(-140, Math.min(140, x));
-            y = Math.max(-140, Math.min(140, y));
+        const box = sheet.getBoundingClientRect();
+
+        if (isMobileSheet()) {
+            sheet.style.transformOrigin = '';
+            sheet.animate([
+                { offset: 0, opacity: 0, transform: 'translate3d(0, 56px, 0) scale(.99)' },
+                { offset: .18, opacity: 1 },
+                { offset: 1, opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' }
+            ], {
+                duration: 380,
+                easing: 'cubic-bezier(.22, .72, .2, 1)',
+                fill: 'both'
+            });
+            return;
         }
 
+        const point = centerOf(source);
+        // Offset from the sheet center, not its top-left: the sheet gets taller once
+        // the release loads, and a px origin from the top would drift off the button.
+        const dx = point ? clamp(point.x, 0, window.innerWidth) - (box.left + box.width / 2) : 0;
+        const dy = point ? clamp(point.y, 0, window.innerHeight) - (box.top + box.height / 2) : 0;
+        sheet.style.transformOrigin = point
+            ? `calc(50% + ${dx.toFixed(1)}px) calc(50% + ${dy.toFixed(1)}px)`
+            : '';
+
         sheet.animate([
-            { opacity: 0, transform: `translate3d(${x}px, ${y}px, 0) scale(${scale})` },
-            { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' }
+            { offset: 0, opacity: 0, transform: 'scale(.3)' },
+            { offset: .15, opacity: .85 },
+            { offset: .35, opacity: 1 },
+            { offset: 1, opacity: 1, transform: 'scale(1)' }
         ], {
-            duration: mobile ? 460 : 420,
-            easing: 'cubic-bezier(.16, 1, .3, 1)',
+            duration: 440,
+            easing: 'cubic-bezier(.34, .35, .2, 1)',
             fill: 'both'
         });
     }
@@ -382,12 +485,13 @@
             done();
         };
 
+        const mobile = isMobileSheet();
         const animation = sheet.animate([
-            { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-            { opacity: 0, transform: 'translate3d(0, 14px, 0) scale(.985)' }
+            { opacity: 1, transform: mobile ? 'translate3d(0, 0, 0) scale(1)' : 'scale(1)' },
+            { opacity: 0, transform: mobile ? 'translate3d(0, 28px, 0) scale(.99)' : 'scale(.82)' }
         ], {
             duration: 200,
-            easing: 'cubic-bezier(.4, 0, 1, 1)',
+            easing: 'cubic-bezier(.4, 0, .6, 1)',
             fill: 'both'
         });
 
@@ -402,6 +506,9 @@
             modal.classList.add('opening');
             modal.showModal();
             document.body.classList.add('modal-open');
+            // Focus the sheet, not the close button: a dialog autofocus would leave the
+            // × with a focus ring the moment the modal opens.
+            if (sheet) sheet.focus({ preventScroll: true });
             playOpen(source);
             clearTimeout(openingTimer);
             openingTimer = setTimeout(() => modal.classList.remove('opening'), 560);
@@ -494,11 +601,15 @@
     closeBtn.addEventListener('click', closeModal);
 
     pcTab.addEventListener('click', () => {
-        if (channel !== 'pc') setChannel('pc', true);
+        if (channel === 'pc') return;
+        switching = true;
+        setChannel('pc', true);
     });
 
     androidTab.addEventListener('click', () => {
-        if (channel !== 'android') setChannel('android', true);
+        if (channel === 'android') return;
+        switching = true;
+        setChannel('android', true);
     });
 
     nodeSelect.addEventListener('change', () => {
@@ -508,6 +619,14 @@
 
     testBtn.addEventListener('click', testNodes);
     copyBtn.addEventListener('click', copyInfo);
+
+    const notesSummary = notes ? notes.querySelector('summary') : null;
+    if (notesSummary) {
+        notesSummary.addEventListener('click', event => {
+            event.preventDefault();
+            toggleNotes();
+        });
+    }
 
     modal.addEventListener('click', event => {
         if (event.target === modal) closeModal();
@@ -525,6 +644,10 @@
         if (sheet && sheet.getAnimations) {
             sheet.getAnimations().forEach(animation => animation.cancel());
         }
+        if (sheet) sheet.style.transformOrigin = '';
+        segPlaced = false;
+        switching = false;
+        if (panel) panel.classList.remove('loading');
         requestId += 1;
         document.body.classList.remove('modal-open');
     });
