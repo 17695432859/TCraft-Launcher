@@ -550,9 +550,19 @@ public class PageSetup implements Page {
         return v == 0 ? Lang.t("自动") : v + " MB";
     }
 
+    private Label ramUsedValue;
+    private Label ramGameValue;
+    private ProgressBar ramUsedBar;
+    private ProgressBar ramGameBar;
+    private String ramUsedText = "";
+    private String ramGameText = "";
+    private double ramUsedRatio = -1;
+    private double ramGameRatio = -1;
+
     private void refreshMemoryDisplay(int gameRamMb) {
         VBox host = ramDisplayHost;
         if (host == null) return;
+        if (ramUsedValue == null) buildMemoryDisplay(host);
         long totalMb = physicalRamMb();
         long freeMb;
         try {
@@ -563,29 +573,58 @@ public class PageSetup implements Page {
             freeMb = totalMb / 2;
         }
         long usedMb = Math.max(0, totalMb - freeMb);
+        String usedText = gb(usedMb) + " / " + gb(totalMb);
+        String gameText = gameRamMb >= 1024
+                ? String.format(java.util.Locale.ROOT, "%.1f GB", gameRamMb / 1024.0)
+                : gameRamMb + " MB";
+        double usedRatio = clampRatio(usedMb / (double) Math.max(1, totalMb));
+        double gameRatio = clampRatio(gameRamMb / (double) Math.max(1, totalMb));
+        // the 2 s tick only rewrites the numbers that moved, no node rebuild
+        if (!usedText.equals(ramUsedText)) {
+            ramUsedText = usedText;
+            ramUsedValue.setText(usedText);
+        }
+        if (Math.abs(usedRatio - ramUsedRatio) >= 0.005) {
+            ramUsedRatio = usedRatio;
+            ramUsedBar.setProgress(usedRatio);
+        }
+        if (!gameText.equals(ramGameText)) {
+            ramGameText = gameText;
+            ramGameValue.setText(gameText);
+        }
+        if (Math.abs(gameRatio - ramGameRatio) >= 0.005) {
+            ramGameRatio = gameRatio;
+            ramGameBar.setProgress(gameRatio);
+        }
+    }
+
+    private void buildMemoryDisplay(VBox host) {
+        ramUsedValue = Ui.bold("", 15, Theme.text);
+        ramGameValue = Ui.bold("", 15, Theme.text);
+        ramUsedBar = new ProgressBar(0.02);
+        ramGameBar = new ProgressBar(0.02);
         HBox bars = new HBox(24);
         bars.getChildren().addAll(
-                memoryBox("已使用内存", gb(usedMb) + " / " + gb(totalMb),
-                        usedMb / (double) Math.max(1, totalMb)),
-                memoryBox("游戏分配", gameRamMb >= 1024 ? String.format(java.util.Locale.ROOT, "%.1f GB", gameRamMb / 1024.0)
-                                : gameRamMb + " MB",
-                        gameRamMb / (double) Math.max(1, totalMb)));
+                memoryBox("已使用内存", ramUsedValue, ramUsedBar),
+                memoryBox("游戏分配", ramGameValue, ramGameBar));
         host.getChildren().setAll(bars);
+    }
+
+    private static double clampRatio(double ratio) {
+        return Math.max(0.02, Math.min(1, ratio));
     }
 
     private static String gb(long mb) {
         return mb >= 1024 ? String.format(java.util.Locale.ROOT, "%.1f GB", mb / 1024.0) : mb + " MB";
     }
 
-    private VBox memoryBox(String title, String value, double ratio) {
+    private VBox memoryBox(String title, Label value, ProgressBar bar) {
         VBox box = new VBox(4);
         box.setMinWidth(180);
         Label t = Ui.label(title, 11, Theme.gray2);
-        Label v = Ui.bold(value, 15, Theme.text);
-        ProgressBar bar = new ProgressBar(Math.max(0.02, Math.min(1, ratio)));
         bar.setPrefWidth(170);
         bar.setPrefHeight(7);
-        box.getChildren().addAll(t, v, bar);
+        box.getChildren().addAll(t, value, bar);
         return box;
     }
 

@@ -520,7 +520,8 @@ public final class MainWindow {
     }
 
     private void updateExtras() {
-        if ((shellTick++ & 3) == 0) {
+        // display topology rarely changes, so probe it every 5 s instead of every second
+        if (shellTick++ % 20 == 0) {
             String sig = screenSignature();
             boolean screenChanged = !sig.equals(lastScreenSignature);
             lastScreenSignature = sig;
@@ -1801,7 +1802,6 @@ public final class MainWindow {
         StackPane.setAlignment(toastList, Pos.BOTTOM_RIGHT);
         StackPane.setMargin(toastList, new Insets(0, 20, 20, 0));
         toastLayer.getChildren().add(toastList);
-        startToastWatchdog();
         b.getChildren().add(toastLayer);
 
         extraLayer = new StackPane();
@@ -2893,7 +2893,8 @@ public final class MainWindow {
         }
 
         void updateBar() {
-            double width = stack.getWidth();
+            double width = progressTrack.getWidth();
+            if (width <= 0) width = stack.getWidth() - 16;
             if (width <= 0) return;
             double fraction = Math.max(0, Math.min(1, remainingMs() / totalMs));
             progress.setPrefWidth(width * fraction);
@@ -2956,6 +2957,8 @@ public final class MainWindow {
                 return;
             }
         }
+        // watchdog only runs while toasts exist
+        if (toastWatchdog == null) startToastWatchdog();
         HBox card = new HBox(9);
         card.setAlignment(Pos.CENTER_LEFT);
         card.setPadding(new Insets(9, 12, 9, 12));
@@ -2984,7 +2987,7 @@ public final class MainWindow {
         }
         card.setBackground(Ui.fill(Theme.popoverBg(), 8));
         card.setBorder(new Border(new BorderStroke(Theme.gray6,
-                BorderStrokeStyle.SOLID, new CornerRadii(8, 8, 0, 0, false),
+                BorderStrokeStyle.SOLID, new CornerRadii(8),
                 new BorderWidths(1))));
         card.setEffect(Theme.shadow(14, 3, 0.16, Theme.text));
         StackPane iconBox = new StackPane(Theme.icon(icon, 18, c));
@@ -3011,15 +3014,19 @@ public final class MainWindow {
         progress.setPrefHeight(2);
         progress.setMaxHeight(2);
         progress.setMaxWidth(Region.USE_PREF_SIZE);
-        progress.setBackground(Ui.fill(c, new CornerRadii(0.0, 0.0, 8.0, 8.0, false)));
+        progress.setBackground(Ui.fill(c, 1));
         HBox progressTrack = new HBox(progress);
         progressTrack.setAlignment(Pos.CENTER_LEFT);
         progressTrack.setMinHeight(2);
         progressTrack.setMaxHeight(2);
-        progressTrack.setPickOnBounds(false);
-        progressTrack.setBackground(Ui.fill(Theme.gray6,
-                new CornerRadii(0.0, 0.0, 8.0, 8.0, false)));
-        VBox stack = new VBox(card, progressTrack);
+        progressTrack.setMouseTransparent(true);
+        progressTrack.setBackground(Ui.fill(Theme.gray6, 1));
+        // the bar sits inside the rounded card, so it cannot square off a corner
+        StackPane body = new StackPane(card, progressTrack);
+        StackPane.setAlignment(progressTrack, Pos.BOTTOM_LEFT);
+        StackPane.setMargin(progressTrack, new Insets(0, 8, 3, 8));
+        VBox stack = new VBox(body);
+        stack.getProperties().put("card", card);
         stack.setMaxWidth(toastMax);
         stack.setOpacity(0);
         stack.setTranslateX(28);
@@ -3043,16 +3050,19 @@ public final class MainWindow {
             at.hovering = false;
             at.resumeProgress();
         });
-        // toastList 未挂回时重试
+        // retry until toastList joins the scene, give up after ~7 s instead of polling forever
+        int[] tries = {0};
         Runnable[] addRef = new Runnable[1];
         addRef[0] = () -> {
             if (toastList.getScene() == null) {
+                if (++tries[0] > 60) return;
                 javafx.animation.PauseTransition retry = new PauseTransition(Duration.millis(120));
                 retry.setOnFinished(e -> addRef[0].run());
                 retry.play();
                 return;
             }
             toastList.getChildren().add(stack);
+            if (toastWatchdog == null) startToastWatchdog();
             at.startLife();
             while (toastList.getChildren().size() > 4) {
                 javafx.scene.Node oldest = toastList.getChildren().remove(0);
@@ -3068,10 +3078,7 @@ public final class MainWindow {
                             new KeyValue(stack.translateXProperty(), 0, Ui.EASE_OUT_FLUENT)));
             at.entry = in;
             in.play();
-            stack.widthProperty().addListener((o, a, b) -> {
-                progressTrack.setMaxWidth(b.doubleValue());
-                at.updateBar();
-            });
+            stack.widthProperty().addListener((o, a, b) -> at.updateBar());
         };
         addRef[0].run();
         installToastDrag(card, stack, at, close);
@@ -3088,17 +3095,16 @@ public final class MainWindow {
         double max = toastMaxWidth();
         double textMax = Math.max(100, max - 76);
         for (Node n : toastList.getChildren()) {
-            if (n instanceof VBox stack) stack.setMaxWidth(max);
-            if (n instanceof VBox stack && !stack.getChildren().isEmpty()
-                    && stack.getChildren().get(0) instanceof HBox card) {
-                card.setMaxWidth(max);
-                for (Node c : card.getChildren()) {
-                    if (c instanceof VBox texts) {
-                        texts.setMaxWidth(Math.max(100, max - 76));
-                        if (texts.getChildren().size() > 1
-                                && texts.getChildren().get(1) instanceof Label message) {
-                            message.setMaxWidth(textMax);
-                        }
+            if (!(n instanceof VBox stack)) continue;
+            stack.setMaxWidth(max);
+            if (!(stack.getProperties().get("card") instanceof HBox card)) continue;
+            card.setMaxWidth(max);
+            for (Node c : card.getChildren()) {
+                if (c instanceof VBox texts) {
+                    texts.setMaxWidth(Math.max(100, max - 76));
+                    if (texts.getChildren().size() > 1
+                            && texts.getChildren().get(1) instanceof Label message) {
+                        message.setMaxWidth(textMax);
                     }
                 }
             }
@@ -3156,6 +3162,11 @@ public final class MainWindow {
                 continue;
             }
             if (at.remainingMs() <= 0) dismissToast(n);
+        }
+        // no toast left, stop the 1 Hz timer until the next one
+        if (toastWatchdog != null && toastList.getChildren().isEmpty()) {
+            toastWatchdog.stop();
+            toastWatchdog = null;
         }
     }
 
@@ -3461,6 +3472,8 @@ public final class MainWindow {
                 maskFade.play();
             }
         }
+        // an open modal blocks the minimize trim, so retry once it is gone
+        scheduleBackgroundTrim();
     }
 
     private void finishModalHide() {

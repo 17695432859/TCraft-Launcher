@@ -192,6 +192,9 @@ public final class Ui {
         public final HBox header;
         private final Label titleLabel;
         private final Node chevron;
+        private final javafx.scene.transform.Rotate chevronRot =
+                new javafx.scene.transform.Rotate(0, 7, 7);
+        private Timeline chevronAnim;
         private final DropShadow glow = new DropShadow(5, 0, 0, Color.web("#343d4a", 0.07));
         private Timeline glowOn;
         private Timeline glowOff;
@@ -221,6 +224,7 @@ public final class Ui {
             header.setPadding(new Insets(12, 15, 10, 15));
             titleLabel = bold(title, 13, Theme.text);
             chevron = Theme.icon("chevron-down", 14, Theme.text);
+            chevron.getTransforms().add(chevronRot);
             chevron.setOpacity(0);
             Region sp = new Region();
             HBox.setHgrow(sp, Priority.ALWAYS);
@@ -363,73 +367,44 @@ public final class Ui {
             setEffect(null);
             applyCss();
             content.applyCss();
-            if (expandedHeight <= 0) {
-                expandedHeight = Math.max(20, content.prefHeight(Math.max(100, getWidth() - 30)));
-            }
+            // measure against the card width, prefHeight subtracts the content padding
+            double available = getWidth() > 1 ? getWidth() : Math.max(120, content.getWidth());
+            double full = Math.max(20, content.prefHeight(available));
+            if (collapse && content.getHeight() > full) full = content.getHeight();
+            expandedHeight = full;
+            // a shrinking box does not clip its rows, so bind a clip to its live height
+            javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle();
+            clip.widthProperty().bind(content.widthProperty());
+            clip.heightProperty().bind(content.heightProperty());
+            content.setClip(clip);
+
+            int ms = Math.max(1, aniMs(collapse ? 150 : 180));
             if (collapse) {
-                double height = content.getHeight() > 0 ? content.getHeight() : expandedHeight;
-                if (height > 600) {
-                    // 只改裁剪 避免重排
-                    javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle();
-                    clip.widthProperty().bind(content.widthProperty());
-                    clip.setHeight(height);
-                    content.setClip(clip);
-                    Timeline t = new Timeline(new KeyFrame(Duration.millis(Math.max(1, aniMs(140))),
-                            new KeyValue(clip.heightProperty(), 0, Interpolator.EASE_IN)));
-                    t.setOnFinished(e -> finishCollapse());
-                    toggleAnim = t;
-                    t.play();
-                } else {
-                    int ms = Math.max(1, aniMs(150));
-                    content.setCache(true);
-                    content.setCacheHint(CacheHint.SPEED);
-                    Timeline t = new Timeline(
-                            new KeyFrame(Duration.ZERO, new KeyValue(content.maxHeightProperty(), height)),
-                            new KeyFrame(Duration.millis(ms), new KeyValue(content.maxHeightProperty(), 0,
-                                    Interpolator.EASE_IN)));
-                    t.setOnFinished(e -> finishCollapse());
-                    toggleAnim = t;
-                    t.play();
-                }
+                content.setMaxHeight(full);
+                Timeline t = new Timeline(
+                        new KeyFrame(Duration.ZERO, new KeyValue(content.maxHeightProperty(), full)),
+                        new KeyFrame(Duration.millis(ms), new KeyValue(content.maxHeightProperty(), 0,
+                                Interpolator.EASE_IN)));
+                t.setOnFinished(e -> finishCollapse());
+                toggleAnim = t;
+                t.play();
             } else {
+                content.setMaxHeight(0);
                 content.setVisible(true);
                 content.setManaged(true);
                 content.setOpacity(1);
                 content.setTranslateY(0);
-                if (expandedHeight > 600) {
+                Timeline t = new Timeline(
+                        new KeyFrame(Duration.ZERO, new KeyValue(content.maxHeightProperty(), 0)),
+                        new KeyFrame(Duration.millis(ms),
+                                new KeyValue(content.maxHeightProperty(), full, Interpolator.EASE_OUT)));
+                t.setOnFinished(e -> {
                     content.setMaxHeight(Region.USE_COMPUTED_SIZE);
-                    applyCss();
-                    content.applyCss();
-                    double height = Math.max(20, content.getBoundsInParent().getHeight());
-                    javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle();
-                    clip.widthProperty().bind(content.widthProperty());
-                    clip.setHeight(0);
-                    content.setClip(clip);
-                    Timeline t = new Timeline(new KeyFrame(Duration.millis(Math.max(1, aniMs(180))),
-                            new KeyValue(clip.heightProperty(), height, Interpolator.EASE_OUT)));
-                    t.setOnFinished(e -> {
-                        content.setClip(null);
-                        if (hovered) setEffect(glow);
-                    });
-                    toggleAnim = t;
-                    t.play();
-                } else {
-                    content.setMaxHeight(0);
-                    content.setCache(true);
-                    content.setCacheHint(CacheHint.SPEED);
-                    Timeline t = new Timeline(
-                            new KeyFrame(Duration.ZERO, new KeyValue(content.maxHeightProperty(), 0)),
-                            new KeyFrame(Duration.millis(Math.max(1, aniMs(170))),
-                                    new KeyValue(content.maxHeightProperty(), expandedHeight,
-                                            Interpolator.EASE_OUT)));
-                    t.setOnFinished(e -> {
-                        content.setMaxHeight(Region.USE_COMPUTED_SIZE);
-                        content.setCache(false);
-                        if (hovered) setEffect(glow);
-                    });
-                    toggleAnim = t;
-                    t.play();
-                }
+                    content.setClip(null);
+                    if (hovered) setEffect(glow);
+                });
+                toggleAnim = t;
+                t.play();
             }
             collapsed = collapse;
             updateChevron();
@@ -455,12 +430,24 @@ public final class Ui {
                 toggleAnim = null;
             }
             content.setCache(false);
+            content.setClip(null);
             if (hovered) setEffect(glow);
         }
 
         private void updateChevron() {
-            javafx.scene.transform.Rotate r = new javafx.scene.transform.Rotate(collapsed ? 0 : 180, 7, 7);
-            chevron.getTransforms().setAll(r);
+            double target = collapsed ? 0 : 180;
+            if (chevronAnim != null) {
+                chevronAnim.stop();
+                chevronAnim = null;
+            }
+            if (getScene() == null || Math.abs(chevronRot.getAngle() - target) < 0.01) {
+                chevronRot.setAngle(target);
+                return;
+            }
+            Timeline t = new Timeline(new KeyFrame(Duration.millis(Math.max(1, aniMs(180))),
+                    new KeyValue(chevronRot.angleProperty(), target, EASE_OUT_FLUENT)));
+            chevronAnim = t;
+            t.play();
         }
 
         public Label titleLabel() {
