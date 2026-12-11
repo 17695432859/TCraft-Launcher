@@ -346,7 +346,16 @@ public final class Downloader {
         task.stage = "读取资源索引";
         Object index = Json.parse(readFileText(indexPath, ZIP_TEXT_MAX));
         Map<String, Object> objects = Json.obj(index, "objects");
-        final int totalAssets = Math.max(1, objects.size());
+        // Filter before counting: the total has to match the tasks actually submitted, or the
+        // remaining counter never reaches zero and the task looks stuck on the last file
+        List<String[]> assetJobs = new ArrayList<>();
+        for (Object value : objects.values()) {
+            Map<String, Object> obj = Json.obj(value);
+            String hash = Json.str(obj, "hash", "");
+            if (!HASH_40.matcher(hash).matches()) continue;
+            assetJobs.add(new String[]{hash, Json.str(obj, "size", "0")});
+        }
+        final int totalAssets = Math.max(1, assetJobs.size());
         final AtomicInteger assetDone = new AtomicInteger();
         final java.util.concurrent.ConcurrentLinkedQueue<String[]> retryQueue =
                 new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -362,12 +371,9 @@ public final class Downloader {
         });
         List<Future<?>> futures = new ArrayList<>();
         try {
-            for (Object value : objects.values()) {
-                Map<String, Object> obj = Json.obj(value);
-                String hash = Json.str(obj, "hash", "");
-                // 非 40 位 hex 跳过
-                if (!HASH_40.matcher(hash).matches()) continue;
-                long expectedSize = (long) Json.parseNum(Json.str(obj, "size", "0"), 0);
+            for (String[] job : assetJobs) {
+                String hash = job[0];
+                long expectedSize = (long) Json.parseNum(job[1], 0);
                 Path target = game.resolve("assets").resolve("objects").resolve(hash.substring(0, 2)).resolve(hash);
                 futures.add(pool.submit(() -> {
                     if (task.canceled) return;
@@ -381,12 +387,14 @@ public final class Downloader {
                         }
                     } catch (Exception e) {
                         retryQueue.add(new String[]{hash, String.valueOf(expectedSize)});
+                    } finally {
+                        // Count in finally, an Error here would otherwise freeze the progress bar
+                        int n = assetDone.incrementAndGet();
+                        task.remainingFiles = Math.max(0, totalAssets - n);
+                        task.progress = 0.55 + 0.40 * n / (double) totalAssets;
+                        if (task.subs.size() > 4) task.subs.get(4).progress = n / (double) totalAssets;
+                        task.stage = "下载资源文件 " + n + " / " + totalAssets;
                     }
-                    int n = assetDone.incrementAndGet();
-                    task.remainingFiles = Math.max(0, totalAssets - n);
-                    task.progress = 0.55 + 0.40 * n / (double) totalAssets;
-                    if (task.subs.size() > 4) task.subs.get(4).progress = n / (double) totalAssets;
-                    task.stage = "下载资源文件 " + n + " / " + totalAssets;
                 }));
             }
             for (Future<?> f : futures) {
@@ -403,6 +411,8 @@ public final class Downloader {
         } finally {
             pool.shutdownNow();
         }
+        // Every submitted job counted itself, so nothing is left to wait for here
+        task.remainingFiles = 0;
         check(task);
         Throwable assetFail = assetFailure.get();
         if (assetFail != null) throw new IOException(Lang.t("资源文件下载线程异常"), assetFail);
