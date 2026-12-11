@@ -1284,7 +1284,7 @@ public final class Modpacks {
             return;
         }
         if (jobs.size() > 50_000) throw new java.io.IOException(Lang.t("整合包文件数量过多"));
-        int threads = Math.max(1, Math.min(jobs.size(), Downloader.downloadThreads(32)));
+        int threads = Math.max(1, Math.min(jobs.size(), Downloader.downloadThreads(64)));
         task.threads = threads;
         task.remainingFiles = jobs.size();
         task.progress = from;

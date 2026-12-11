@@ -314,7 +314,7 @@ public final class GameLauncher {
     public static void downloadMissing(List<MissingFile> files, java.util.function.DoubleConsumer progress,
                                        java.util.function.BooleanSupplier cancelled) throws Exception {
         if (files.isEmpty()) return;
-        int threads = Math.max(1, Math.min(8, files.size()));
+        int threads = Math.max(1, Math.min(files.size(), Downloader.downloadThreads(64)));
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads, r -> {
             Thread t = new Thread(r, "TCL-MissingFile");
             t.setDaemon(true);

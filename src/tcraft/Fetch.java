@@ -157,7 +157,51 @@ public final class Fetch {
     }
 
     private static final long SEGMENT_MIN_BYTES = 8L * 1024 * 1024;
-    private static final int SEGMENT_MAX = 1;
+    // Large files split into ranges, the shared budget below still caps total connections
+    private static final int SEGMENT_MAX = 8;
+    // 4MB per range: an 8MB file gets 2, anything past 32MB gets all 8
+    private static final long SEGMENT_TARGET_BYTES = 4L * 1024 * 1024;
+
+    // Segment workers are shared, one pool per file would spawn hundreds of threads
+    private static final java.util.concurrent.ExecutorService SEGMENT_POOL =
+            java.util.concurrent.Executors.newFixedThreadPool(64, r -> {
+                Thread t = new Thread(r, "TCL-Segment");
+                t.setDaemon(true);
+                return t;
+            });
+
+    // One permit per open connection, the limit follows the thread setting so segments
+    // cannot push the total past it
+    private static final ConnectionBudget BUDGET = new ConnectionBudget();
+
+    static final class ConnectionBudget {
+        private int limit = 64;
+        private int used;
+
+        void acquire() throws IOException {
+            synchronized (this) {
+                while (true) {
+                    int now = Downloader.downloadThreads(64);
+                    if (now != limit) limit = now;
+                    if (used < limit) {
+                        used++;
+                        return;
+                    }
+                    try {
+                        wait(200);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(Lang.t("下载被中断"), e);
+                    }
+                }
+            }
+        }
+
+        synchronized void release() {
+            if (used > 0) used--;
+            notifyAll();
+        }
+    }
 
     // false when ranges are unsupported, file is too small, or serial mode is active
     private static boolean transferSegments(Tasks.Task task, String url, Path part,
@@ -169,30 +213,25 @@ public final class Fetch {
         } catch (IOException e) {
             return false;
         }
-        int threads = Downloader.downloadThreads(SEGMENT_MAX);
+        int threads = Math.min(SEGMENT_MAX, (int) Math.max(2, total / SEGMENT_TARGET_BYTES));
+        threads = Downloader.downloadThreads(threads);
         if (threads < 2) return false;
         if (task != null) task.threads = Math.max(task.threads, threads);
 
         java.util.List<Path> segments = new java.util.ArrayList<>();
         java.util.concurrent.atomic.AtomicLong received = new java.util.concurrent.atomic.AtomicLong();
         long started = System.currentTimeMillis();
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(
-                threads, r -> {
-                    Thread t = new Thread(r, "TCL-Segment");
-                    t.setDaemon(true);
-                    return t;
-                });
         boolean completed = false;
+        java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
         try {
             Files.deleteIfExists(part);
-            java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
             for (int i = 0; i < threads; i++) {
                 long start = total * i / threads;
                 long end = total * (i + 1) / threads - 1;
                 Path seg = part.resolveSibling(part.getFileName() + ".seg" + i);
                 Files.deleteIfExists(seg);
                 segments.add(seg);
-                futures.add(pool.submit(() -> {
+                futures.add(SEGMENT_POOL.submit(() -> {
                     downloadSegment(task, url, seg, start, end, received, total, from, to, started);
                     return null;
                 }));
@@ -209,13 +248,8 @@ public final class Fetch {
             if (cause instanceof IOException io) throw io;
             throw new IOException(cause == null ? Lang.t("分段下载失败") : cause.getMessage(), cause);
         } finally {
-            pool.shutdownNow();
-            try {
-                pool.awaitTermination(2, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
             if (!completed) {
+                for (java.util.concurrent.Future<?> future : futures) future.cancel(true);
                 for (Path seg : segments) {
                     try {
                         Files.deleteIfExists(seg);
@@ -256,6 +290,17 @@ public final class Fetch {
     private static void downloadSegment(Tasks.Task task, String url, Path segment, long start, long end,
                                         java.util.concurrent.atomic.AtomicLong received, long total,
                                         double from, double to, long started) throws IOException {
+        BUDGET.acquire();
+        try {
+            downloadSegmentOnce(task, url, segment, start, end, received, total, from, to, started);
+        } finally {
+            BUDGET.release();
+        }
+    }
+
+    private static void downloadSegmentOnce(Tasks.Task task, String url, Path segment, long start, long end,
+                                            java.util.concurrent.atomic.AtomicLong received, long total,
+                                            double from, double to, long started) throws IOException {
         long expected = end - start + 1;
         long limit = Downloader.speedLimitBytes();
         if (task != null && task.canceled) throw new IOException(Lang.t("已取消"));
@@ -301,6 +346,17 @@ public final class Fetch {
     private static void transfer(Tasks.Task task, String url, Path part, long done,
                                  MessageDigest digest, double from, double to,
                                  boolean report) throws IOException {
+        BUDGET.acquire();
+        try {
+            transferOnce(task, url, part, done, digest, from, to, report);
+        } finally {
+            BUDGET.release();
+        }
+    }
+
+    private static void transferOnce(Tasks.Task task, String url, Path part, long done,
+                                     MessageDigest digest, double from, double to,
+                                     boolean report) throws IOException {
         Http.Body body = done > 0 ? Http.openOnce(url, Duration.ofSeconds(60), done)
                 : Http.openOnce(url, Duration.ofSeconds(60));
         IdleGuard guard = new IdleGuard(body.in, IDLE_TIMEOUT_MS);

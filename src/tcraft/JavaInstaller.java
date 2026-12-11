@@ -122,7 +122,7 @@ public final class JavaInstaller {
                 java.util.concurrent.atomic.AtomicReference<Exception> firstError =
                         new java.util.concurrent.atomic.AtomicReference<>();
                 ExecutorService pool = Executors.newFixedThreadPool(
-                        Math.max(1, Math.min(fileEntries.size(), Downloader.downloadThreads(8))), r -> {
+                        Math.max(1, Math.min(fileEntries.size(), Downloader.downloadThreads(64))), r -> {
                             Thread t = new Thread(r, "TCL-JavaFile");
                             t.setDaemon(true);
                             return t;
