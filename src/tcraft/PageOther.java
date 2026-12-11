@@ -593,10 +593,154 @@ public class PageOther implements Page {
                 Ui.button("清理垃圾", Ui.BTN_NORMAL, () -> Dialogs.confirm(win,
                         "清理垃圾", "将删除游戏目录与实例目录下的崩溃报告和日志文件。\n"
                                 + "此操作不可撤销，是否继续？", this::cleanJunk, true)),
+                Ui.button("自定义下载", Ui.BTN_NORMAL, this::customDownload),
                 Ui.button("今日人品", Ui.BTN_NORMAL, this::showLuck));
         flow.getChildren().addAll(Plugins.get().toolButtons());
         utilCard.add(flow);
         page.getChildren().add(utilCard);
+    }
+
+    // Direct link download, saved outside the game so it never mixes with installed files
+    private void customDownload() {
+        VBox card = Dialogs.msgCard("自定义下载");
+        VBox body = new VBox(9);
+        body.setPadding(new Insets(15, 0, 4, 0));
+
+        Label urlLabel = Ui.label("文件地址", 12.5, Theme.gray1);
+        javafx.scene.control.TextField url = Ui.field("以 http:// 或 https:// 开头的直链");
+        url.setMaxWidth(Double.MAX_VALUE);
+
+        Label dirLabel = Ui.label("保存目录", 12.5, Theme.gray1);
+        javafx.scene.control.TextField dir = Ui.field("保存到哪个文件夹");
+        dir.setText(customDownloadDir());
+        dir.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(dir, Priority.ALWAYS);
+        StackPane browse = Ui.button("浏览", Ui.BTN_NORMAL, () -> {
+            javafx.stage.DirectoryChooser chooser = new javafx.stage.DirectoryChooser();
+            chooser.setTitle(Lang.t("选择保存目录"));
+            File picked = chooser.showDialog(win.stage);
+            if (picked != null) dir.setText(picked.getAbsolutePath());
+        });
+        browse.setMaxWidth(Region.USE_PREF_SIZE);
+        HBox dirRow = new HBox(8, dir, browse);
+        dirRow.setAlignment(Pos.CENTER_LEFT);
+
+        Label nameLabel = Ui.label("", 11.5, Theme.gray2);
+        nameLabel.setMaxWidth(Double.MAX_VALUE);
+        Runnable syncName = () -> {
+            String name = fileNameOf(url.getText());
+            nameLabel.setTextFill(Theme.gray2);
+            nameLabel.setText(name.isEmpty() ? "" : Lang.tf("保存为 %s", name));
+        };
+        // Inline hint, a toast would sit behind the modal mask
+        java.util.function.Consumer<String> warn = message -> {
+            nameLabel.setTextFill(Theme.red);
+            nameLabel.setText(Lang.t(message));
+        };
+        url.textProperty().addListener((o, was, now) -> syncName.run());
+        dir.textProperty().addListener((o, was, now) -> syncName.run());
+        syncName.run();
+
+        body.getChildren().addAll(urlLabel, url, dirLabel, dirRow, nameLabel);
+        VBox.setMargin(dirLabel, new Insets(4, 0, 0, 0));
+
+        Runnable submit = () -> {
+            String link = url.getText() == null ? "" : url.getText().trim();
+            String lower = link.toLowerCase(java.util.Locale.ROOT);
+            if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                warn.accept("只支持 http 或 https 开头的直链");
+                url.requestFocus();
+                return;
+            }
+            String path = dir.getText() == null ? "" : dir.getText().trim();
+            File folder = new File(path.isEmpty() ? customDownloadDir() : path);
+            if (!folder.isDirectory() && !folder.mkdirs()) {
+                warn.accept("保存目录无效，请换一个位置");
+                dir.requestFocus();
+                return;
+            }
+            win.closeModal();
+            String name = fileNameOf(link);
+            File target = new File(folder, name.isEmpty() ? "download" : name);
+            if (target.isFile()) {
+                Dialogs.confirm(win, "文件已存在", Lang.tf("%s 已存在，继续会覆盖它。", target.getName()),
+                        () -> startCustomDownload(link, folder), true);
+                return;
+            }
+            startCustomDownload(link, folder);
+        };
+
+        HBox actions = new HBox(12);
+        actions.setAlignment(Pos.CENTER_RIGHT);
+        actions.getChildren().addAll(
+                Ui.button("确定", Ui.BTN_HIGHLIGHT, submit),
+                Ui.button("取消", Ui.BTN_NORMAL, win::closeModal));
+        VBox.setMargin(actions, new Insets(15, 0, 0, 0));
+        card.getChildren().addAll(body, actions);
+        win.showModal(card);
+        url.requestFocus();
+    }
+
+    // Downloads live in their own folder, never inside versions or mods
+    private String customDownloadDir() {
+        return new File(data.gameDir, "downloads").getAbsolutePath();
+    }
+
+    private void startCustomDownload(String link, File folder) {
+        String name = fileNameOf(link);
+        File target = new File(folder, name.isEmpty() ? "download" : name);
+        Tasks.Task task = new Tasks.Task(Lang.t("自定义下载") + " " + target.getName());
+        task.stage = Lang.t("正在下载");
+        Tasks.INSTANCE.add(task);
+        Threads.start("TCL-CustomDownload", () -> {
+            String error = null;
+            try {
+                Fetch.file(task, link, target.toPath(), null, 0, 1);
+            } catch (java.io.IOException e) {
+                error = e.getMessage() == null ? Lang.t("网络错误") : e.getMessage();
+            }
+            final String failure = error;
+            javafx.application.Platform.runLater(() -> {
+                if (task.canceled) {
+                    task.state = Tasks.State.CANCELED;
+                    task.stage = Lang.t("已取消");
+                    return;
+                }
+                if (failure != null) {
+                    task.state = Tasks.State.FAILED;
+                    task.error = failure;
+                    win.toast("自定义下载失败", target.getName() + " · " + failure, 2);
+                    return;
+                }
+                task.progress = 1;
+                task.state = Tasks.State.DONE;
+                task.stage = Lang.t("已保存到 ") + folder.getAbsolutePath();
+                task.pendingText = "打开所在文件夹";
+                task.pendingAction = () -> Shell.openFolder(folder.getAbsolutePath());
+                win.toast("下载完成", target.getAbsolutePath(), 1);
+            });
+        });
+    }
+
+    // Last path segment of the link, without query or fragment, used as the saved name
+    private static String fileNameOf(String url) {
+        if (url == null) return "";
+        String link = url.trim();
+        if (link.isEmpty()) return "";
+        int cut = link.indexOf('?');
+        if (cut >= 0) link = link.substring(0, cut);
+        cut = link.indexOf('#');
+        if (cut >= 0) link = link.substring(0, cut);
+        int slash = link.lastIndexOf('/');
+        String name = slash >= 0 ? link.substring(slash + 1) : "";
+        try {
+            name = java.net.URLDecoder.decode(name, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+        }
+        // Windows refuses these characters in file names
+        name = name.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        if (name.equals(".") || name.equals("..")) return "";
+        return name;
     }
 
     private void cleanJunk() {

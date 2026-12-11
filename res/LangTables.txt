@@ -2734,3 +2734,15 @@ Java 运行时链接创建失败：	Failed to create the Java runtime link: 	Jav
 界面配色	Interface palette	介面配色
 深色模式会同步切换面板、卡片、输入框与弹窗的配色。	Dark mode also recolors panels, cards, inputs and dialogs.	深色模式會同步切換面板、卡片、輸入框與彈窗的配色。
 外观已切换	Appearance switched	外觀已切換
+文件地址	File URL	檔案位址
+保存目录	Save folder	儲存資料夾
+浏览	Browse	瀏覽
+选择保存目录	Choose a folder	選擇儲存資料夾
+保存为 %s	Saved as %s	儲存為 %s
+只支持 http 或 https 开头的直链	Only direct http:// or https:// links are supported	僅支援 http:// 或 https:// 開頭的直鏈
+以 http:// 或 https:// 开头的直链	Direct link starting with http:// or https://	以 http:// 或 https:// 開頭的直鏈
+保存到哪个文件夹	Folder to save into	儲存到哪個資料夾
+保存目录无效，请换一个位置	Invalid save folder, pick another one	儲存資料夾無效，請換一個位置
+文件已存在	File already exists	檔案已存在
+%s 已存在，继续会覆盖它。	%s already exists and will be overwritten.	%s 已存在，繼續將覆蓋它。
+正在下载	Downloading	正在下載
